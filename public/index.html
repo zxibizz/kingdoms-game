@@ -49,7 +49,7 @@
   .rl { width: 22px; height: 22px; border-radius: 50%; background: linear-gradient(#3c5290, #1b2644); border: 2px solid var(--gold); color: #ffe680; font-size: 11px; display: flex; align-items: center; justify-content: center; }
   .rl.e { background: none; border-style: dashed; }
   #bars { position: absolute; inset: 0; pointer-events: none; }
-  .hb { position: absolute; height: 7px; border-radius: 4px; background: #1a1420; box-shadow: 0 0 0 1.5px #1a1420; overflow: hidden; }
+  .hb { position: absolute; will-change: transform; height: 7px; border-radius: 4px; background: #1a1420; box-shadow: 0 0 0 1.5px #1a1420; overflow: hidden; }
   .hb i { display: block; height: 100%; border-radius: 4px; box-shadow: inset 0 2px 0 #ffffff70; }
   .hb.tw { height: 9px; } .hb em { position: absolute; left: 0; right: 0; top: -12px; text-align: center; font: 900 9px/1 sans-serif; color: #fff; text-shadow: 0 1px 0 #000; font-style: normal; }
   #hand { position: absolute; left: 0; right: 0; bottom: 0; height: calc(184px + var(--bot, 0px)); background: repeating-linear-gradient(45deg, #ffffff10 0 6px, #0000 6px 12px), linear-gradient(#24305a, #121a30); border-top: 3px solid var(--gold); box-shadow: 0 -2px 0 var(--gold-d), inset 0 3px 0 #ffffff20; touch-action: none; }
@@ -57,7 +57,7 @@
   #next { position: absolute; left: 8px; top: 10px; width: 46px; text-align: center; }
   #next .lbl { color: #ffffffc0; font-size: 11px; font-weight: 900; margin-bottom: 2px; }
   .kc { position: relative; flex: 1 1 0; max-width: 84px; touch-action: none; cursor: pointer; }
-  .cf { position: relative; aspect-ratio: 76 / 99; border-radius: 12px; background: linear-gradient(160deg, #fff 0%, #dce8fb 38%, #c6d6f2 72%, #9fb4dc 100%); border: 2.6px solid var(--gold); box-shadow: 0 0 0 1.6px var(--gold-d), inset 0 0 0 1.4px #fff6d0, 0 4px 0 #00000055; transition: transform .12s; }
+  .cf { position: relative; aspect-ratio: 76 / 99; border-radius: 12px; will-change: transform; background: linear-gradient(160deg, #fff 0%, #dce8fb 38%, #c6d6f2 72%, #9fb4dc 100%); border: 2.6px solid var(--gold); box-shadow: 0 0 0 1.6px var(--gold-d), inset 0 0 0 1.4px #fff6d0, 0 4px 0 #00000055; transition: transform .14s cubic-bezier(.2,.9,.3,1.3), filter .15s; }
   .cf:before { content: ''; position: absolute; left: 6px; right: 6px; top: 3px; height: 18%; border-radius: 8px; background: linear-gradient(#ffffff90, #fff0); }
   .cf img { position: absolute; left: 0; top: -2px; width: 100%; height: calc(100% - 10px); object-fit: contain; }
   .kc.sel .cf { transform: translateY(-10px) scale(1.04); box-shadow: 0 0 0 1.6px var(--gold-d), 0 0 16px 4px #ffe680, 0 4px 0 #00000055; }
@@ -75,7 +75,14 @@
   .mgem { width: 31px; height: 36px; flex: none; clip-path: polygon(50% 0, 100% 38%, 50% 100%, 0 38%); background: radial-gradient(circle at 35% 30%, #e0f6ff, #4ab8ff 50%, #1a5ab8); display: flex; align-items: center; justify-content: center; } .mgem span { color: #fff; font-size: 15px; font-weight: 1000; text-shadow: 0 1px 0 #000; }
   .mbar { flex: 1; display: flex; gap: 3px; padding: 3px; border-radius: 8px; background: #0a0e1a; box-shadow: 0 0 0 2px var(--gold), 0 0 0 3.4px var(--gold-d); }
   .seg { flex: 1; height: 16px; border-radius: 5px; position: relative; overflow: hidden; background: #ffffff14; box-shadow: inset 0 0 0 1px #0009; }
-  .seg i { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(#9ae0ff, #2f8ae8 60%, #1a5ab8); box-shadow: 0 0 6px #4ab8ff80; }
+  .seg i { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; transform-origin: 0 50%; transform: scaleX(0); background: linear-gradient(#9ae0ff, #2f8ae8 60%, #1a5ab8); box-shadow: 0 0 6px #4ab8ff80; }
+  .mbar.full { animation: full 1s ease-in-out infinite; } @keyframes full { 50% { box-shadow: 0 0 0 2px var(--gold), 0 0 0 3.4px var(--gold-d), 0 0 14px 3px #4ab8ffb0; } }
+  .mgem.tick { animation: tick .25s ease-out; } @keyframes tick { 40% { transform: scale(1.25); } }
+  .kc.in .cf { animation: slidein .28s cubic-bezier(.2,.9,.3,1.3); } @keyframes slidein { from { transform: translate(-60px, 10px) scale(.5); opacity: 0; } }
+  .kc.deny .cf { animation: deny .32s; } @keyframes deny { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
+  .kc.fly .nm { display: none; }
+  #banner.pop span { animation: pop .45s cubic-bezier(.2,.9,.3,1.4); } @keyframes pop { from { transform: scale(.3); opacity: 0; } }
+  #endBtn:not([hidden]) { animation: pop .35s cubic-bezier(.2,.9,.3,1.4); }
   .seg:after { content: ''; position: absolute; left: 2px; right: 2px; top: 2px; height: 4px; border-radius: 2px; background: #ffffff50; }
   #banner { position: absolute; left: 0; right: 0; top: 38%; text-align: center; pointer-events: none; }
   #banner span { display: inline-block; padding: 10px 24px; border-radius: 18px; font-size: 30px; font-weight: 1000; color: #ffe9a8; background: #1b2644e0; box-shadow: 0 0 0 2px var(--gold), 0 0 0 4px var(--gold-d); text-shadow: 0 3px 0 #5a3e10; }
@@ -107,6 +114,7 @@
   .deckGrid .kc.out .cf { box-shadow: 0 0 0 3px var(--red), 0 4px 0 #00000055; }
   .stat { display: flex; gap: 8px; margin-top: 12px; } .stat div { padding: 8px 12px; border-radius: 12px; background: #ffffff14; text-align: center; font-weight: 1000; font-size: 20px; } .stat small { display: block; font-size: 11px; color: #d9bd7d; }
   .baseBar { display: flex; gap: 3px; width: 100%; margin-top: 6px; } .baseBar i { flex: 1; height: 12px; border-radius: 4px; background: #ffffff20; } .baseBar i.on { background: var(--blue); } .baseBar i.new { background: #9cc8ff; }
+  #perf { position: absolute; left: 6px; top: calc(var(--top, 0px) + 60px); z-index: 60; font: 700 11px/1.2 monospace; color: #fff; background: #000a; padding: 3px 6px; border-radius: 6px; pointer-events: none; }
   #loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: #fdf3d8; font-weight: 900; z-index: 50; }
   #loading .barL { width: 60vw; max-width: 260px; height: 12px; border-radius: 6px; background: #ffffff20; overflow: hidden; } #loading .barL i { display: block; height: 100%; width: 0; background: var(--gold); }
   .ver { position: absolute; bottom: calc(var(--bot, 0px) + 6px); right: 10px; }

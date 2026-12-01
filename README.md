@@ -24,9 +24,12 @@ npm start                      # http://localhost:8080
 node --test test/*.test.js
 node tools/release.mjs --assets   # after adding or removing a file in public/
 pwpy e2e/play.py                  # a fight in Chromium: drag a card, play to the end, take a reward
+pwpy e2e/perf.py                  # frame smoke test (software GL: relative numbers only)
+pwpy tools/portraits.py           # re-render public/assets/cards/*.png after changing a model or the look
 ```
 
-Debug URLs: `?fight` (straight into a fight), `?speed=6`, `?lang=ru`. Balance: `public/sim.js` (`playRun`, `fight`).
+Debug URLs: `?fight` (straight into a fight), `?speed=6`, `?lang=ru`, `?perf` (frame time, JS time and draw calls
+in the corner — use it on a phone). Balance: `public/sim.js` (`playRun`, `fight`).
 Third-party assets: `CREDITS.md`.
 
 ## Release

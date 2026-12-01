@@ -68,31 +68,50 @@ function cardEl(c, { w = '', hidden = false, idx = -1, cost = true } = {}) {
   return `<div class="kc${hidden ? ' hid' : ''}" ${idx >= 0 ? `data-i="${idx}"` : ''} style="${w}"><div class="cf">${art}<div class="lv">${dots}</div>${cost ? `<div class="gem"><span>${k.cost}</span></div>` : ''}</div><div class="nm">${t('card.' + c.id)}</div></div>`;
 }
 let handKey = '';
+let handIds = [], handCache = { e: -1, no: '', sel: -2, full: null, segs: [] };
 function drawHand(force = false) {
-  const key = S.hand[0].map(c => c.id + c.lvl).join() + '|' + (S.queue[0][0]?.id || '');
-  if (key !== handKey || force) {
-    handKey = key;
-    $('handRow').innerHTML = S.hand[0].map((c, i) => cardEl(c, { idx: i })).join('');
-    $('nextCard').innerHTML = cardEl(S.queue[0][0], { hidden: cfg.boss === 'fog', cost: false });
-    $('nextCard').querySelector('.nm').remove();
+  const ids = S.hand[0].map(c => c.id + c.lvl), next = (S.queue[0][0] ? S.queue[0][0].id + S.queue[0][0].lvl : '') + (cfg.boss === 'fog' ? '?' : '');
+  const row = $('handRow');
+  if (force || row.children.length !== ids.length) { row.innerHTML = S.hand[0].map((c, i) => cardEl(c, { idx: i })).join(''); handIds = ids.slice(); handKey = ''; handCache.no = ''; handCache.sel = -2; }
+  else for (let i = 0; i < ids.length; i++) if (ids[i] !== handIds[i]) {
+    // a played card's slot: the next card slides in from the "next" spot
+    const old = row.children[i], tmp = document.createElement('div'); tmp.innerHTML = cardEl(S.hand[0][i], { idx: i }); const el = tmp.firstChild;
+    row.replaceChild(el, old); el.classList.add('in'); handIds[i] = ids[i];
   }
-  // affordability and energy every frame
-  const e = S.energy[0];
-  [...$('handRow').children].forEach((el, i) => { el.classList.toggle('no', e + 1e-9 < costOf(S, 0, S.hand[0][i].id)); el.classList.toggle('sel', i === sel); });
-  $('manaN').textContent = String(Math.floor(e));
-  const bar = $('manaBar'); if (!bar.children.length) bar.innerHTML = '<div class="seg"><i></i></div>'.repeat(ENERGY_MAX);
-  [...bar.children].forEach((s, i) => { s.firstChild.style.width = Math.max(0, Math.min(1, e - i)) * 100 + '%'; });
+  if (next !== handKey) { handKey = next; $('nextCard').innerHTML = cardEl(S.queue[0][0], { hidden: cfg.boss === 'fog', cost: false }); $('nextCard').querySelector('.nm').remove(); }
+  // affordability, selection and mana: written only when they change
+  const e = S.energy[0], no = S.hand[0].map(c => (e + 1e-9 < costOf(S, 0, c.id) ? 1 : 0)).join('');
+  if (no !== handCache.no || sel !== handCache.sel) { handCache.no = no; handCache.sel = sel; [...row.children].forEach((el, i) => { el.classList.toggle('no', no[i] === '1'); el.classList.toggle('sel', i === sel); }); }
+  const shown = Math.floor(e); if (shown !== handCache.e) { if (shown > handCache.e && handCache.e >= 0) { const g = $('manaN').parentNode; g.classList.remove('tick'); void g.offsetWidth; g.classList.add('tick'); } handCache.e = shown; $('manaN').textContent = String(shown); }
+  const bar = $('manaBar'); if (!bar.children.length) { bar.innerHTML = '<div class="seg"><i></i></div>'.repeat(ENERGY_MAX); handCache.segs = [...bar.children].map(x => ({ i: x.firstChild, w: -1 })); }
+  handCache.segs.forEach((g, i) => { const w = Math.round(Math.max(0, Math.min(1, e - i)) * 100); if (w !== g.w) { g.w = w; g.i.style.transform = `scaleX(${w / 100})`; } });
+  const full = e >= ENERGY_MAX - 1e-6; if (full !== handCache.full) { handCache.full = full; bar.classList.toggle('full', full); }
 }
+// the card played flies from the hand to the spot on the field and fades
+function flyCard(i, p) {
+  const el = $('handRow').children[i]; if (!el || !p) return;
+  const r = el.getBoundingClientRect(), to = V.project(p.x, 0.3, p.z), ghost = el.cloneNode(true);
+  ghost.className = 'kc fly'; Object.assign(ghost.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', margin: 0, zIndex: 40, pointerEvents: 'none' });
+  document.body.appendChild(ghost);
+  const dx = to.x - (r.left + r.width / 2), dy = to.y - (r.top + r.height / 2);
+  ghost.animate([{ transform: 'translate(0,0) scale(1) rotate(0)', opacity: 1 }, { transform: `translate(${dx * 0.6}px,${dy * 0.6}px) scale(.75) rotate(${dx > 0 ? 8 : -8}deg)`, opacity: 0.9, offset: 0.6 }, { transform: `translate(${dx}px,${dy}px) scale(.3)`, opacity: 0 }], { duration: 320, easing: 'cubic-bezier(.3,.7,.4,1)' }).onfinish = () => ghost.remove();
+}
+function deny(i) { const el = $('handRow').children[i]; if (!el) return; el.classList.remove('deny'); void el.offsetWidth; el.classList.add('deny'); }
 const barPool = [];
 function drawBars() {
-  const list = V.bars(S), host = $('bars');
-  while (barPool.length < list.length) { const d = document.createElement('div'); d.className = 'hb'; d.innerHTML = '<i></i>'; host.appendChild(d); barPool.push(d); }
-  barPool.forEach((d, i) => {
-    const b = list[i]; if (!b) { d.style.display = 'none'; return; }
-    d.style.display = ''; d.className = 'hb' + (b.n ? ' tw' : '');
-    d.style.left = (b.x - b.w / 2) + 'px'; d.style.top = Math.max((win.top || 0) + 58, b.y - 12) + 'px'; d.style.width = b.w + 'px';
-    d.firstChild.style.width = (b.f * 100) + '%'; d.firstChild.style.background = b.team === 0 ? '#3a80f0' : '#f04838';
-  });
+  // pooled bars moved by transform (no layout work per frame); only what changes is written
+  const list = V.bars(S), host = $('bars'), top = (win.top || 0) + 58;
+  while (barPool.length < list.length) { const d = document.createElement('div'); d.className = 'hb'; d.innerHTML = '<i></i>'; d.style.left = '0'; d.style.top = '0'; host.appendChild(d); barPool.push({ d, i: d.firstChild, w: 0, f: -1, team: -1, tw: -1, on: true }); }
+  for (let k = 0; k < barPool.length; k++) {
+    const p = barPool[k], b = list[k];
+    if (!b) { if (p.on) { p.d.style.display = 'none'; p.on = false; } continue; }
+    if (!p.on) { p.d.style.display = ''; p.on = true; }
+    if (p.w !== b.w) { p.w = b.w; p.d.style.width = b.w + 'px'; }
+    const tw = b.n ? 1 : 0; if (p.tw !== tw) { p.tw = tw; p.d.className = 'hb' + (tw ? ' tw' : ''); }
+    if (p.team !== b.team) { p.team = b.team; p.i.style.background = b.team === 0 ? '#3a80f0' : '#f04838'; }
+    const f = Math.round(b.f * 200) / 2; if (p.f !== f) { p.f = f; p.i.style.width = f + '%'; }
+    p.d.style.transform = `translate(${(b.x - b.w / 2).toFixed(1)}px,${Math.max(top, b.y - 12).toFixed(1)}px)`;
+  }
 }
 function hud() {
   $('fl0').textContent = S.flags[0]; $('fl1').textContent = S.flags[1];
@@ -100,7 +119,7 @@ function hud() {
   $('timer').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; $('timer').style.color = S.overtime ? '#ff9a7a' : '';
   if (S.overtime && !otShown) { otShown = true; banner(t('battle.overtime'), true); setTimeout(() => { if (!ended) $('banner').hidden = true; }, 1800); }
 }
-function banner(text, small = false) { $('banner').hidden = false; $('banner').classList.toggle('small', small); $('banner').firstChild.textContent = text; }
+function banner(text, small = false) { const b = $('banner'); b.hidden = false; b.classList.toggle('small', small); b.firstChild.textContent = text; b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); }
 let fxSeen = 0;
 function sounds() {
   if (S.fx.length < fxSeen) fxSeen = 0;
@@ -125,7 +144,9 @@ function overField(e) { return e.clientY < $('hand').getBoundingClientRect().top
 function tryPlay(i, p) {
   if (!p || i < 0) return false;
   const c = S.hand[0][i]; if (!c) return false;
+  if (S.energy[0] + 1e-9 < costOf(S, 0, c.id) || !zoneOk(S, 0, c.id, p.x, p.z)) { deny(i); return false; }
   if (!play(S, 0, i, p.x, p.z)) return false;
+  flyCard(i, p);   // after a successful play; the hand row is redrawn next frame, so the slot's element is still there
   sfx.deploy(); return true;
 }
 document.addEventListener('pointerdown', (e) => {
@@ -152,21 +173,35 @@ document.addEventListener('pointercancel', (e) => { if (drag && drag.id === e.po
 
 // ---------- the loop ----------
 const perfQ = { n: 0, t: 0, step: 0 };
+let alpha = 1, rendMs = 0;
+const perfOn = query.has('perf'), perfEl = perfOn ? Object.assign(document.body.appendChild(document.createElement('div')), { id: 'perf' }) : null;
+const perfStats = { frames: [], js: [] }; window.__perfStats = perfStats;
+let perfLast = 0, perfShow = 0;
 loop((dt) => {
   if (!V) return;
+  const f0 = performance.now(); rendMs = 0;
+  try { frame(dt); } finally {
+    const js = performance.now() - f0 - rendMs, gap = perfLast ? f0 - perfLast : 16.7; perfLast = f0;
+    if (perfStats.js.length > 600) { perfStats.js.splice(0, 300); perfStats.frames.splice(0, 300); }
+    perfStats.js.push(js); perfStats.frames.push(gap);
+    if (perfEl && f0 - perfShow > 500) { perfShow = f0; const n = Math.min(60, perfStats.frames.length), fr = perfStats.frames.slice(-n), jj = perfStats.js.slice(-n); const avg = fr.reduce((a, b) => a + b, 0) / n; perfEl.textContent = `${(1000 / avg).toFixed(0)} fps · max ${Math.max(...fr).toFixed(0)} ms · js ${(jj.reduce((a, b) => a + b, 0) / n).toFixed(1)} ms · ${V.renderer.info.render.calls} draws`; }
+  }
+});
+function frame(dt) {
   if (mode === 'battle' && !ended) {
     acc += dt * SPEED; while (acc >= STEP) { think(S, brain, STEP); step(S); acc -= STEP; if (S.over) break; }
+    alpha = Math.min(1, acc / STEP);
     if (S.over && !ended) fightOver();
   }
-  if (mode === 'battle' || mode === 'pause') { V.sync(S, mode === 'battle' ? dt : 0); V.render(); drawBars(); drawHand(); hud(); if (mode === 'battle') sounds(); }
+  if (mode === 'battle' || mode === 'pause') { V.sync(S, mode === 'battle' ? dt * SPEED : 0, alpha); const r0 = performance.now(); V.render(); rendMs = performance.now() - r0; drawBars(); drawHand(); hud(); if (mode === 'battle') sounds(); }
   else if (mode === 'home' || mode === 'map') {
     if (!demo || demo.S.over) demo = newDemo();
     acc += dt; while (acc >= STEP) { think(demo.S, demo.a, STEP); think(demo.S, demo.b, STEP); step(demo.S); acc -= STEP; }
-    V.sync(demo.S, dt); V.render();
+    V.sync(demo.S, dt, Math.min(1, acc / STEP)); const r0 = performance.now(); V.render(); rendMs = performance.now() - r0;
   }
   // a slow device: lower the resolution once or twice
   if (mode === 'battle') { perfQ.n++; perfQ.t += dt; if (perfQ.n >= 120) { const avg = perfQ.t / perfQ.n; if (avg > 0.028 && perfQ.step < 2) { perfQ.step++; V.setQuality([2, 1.5, 1][perfQ.step] * Math.min(1, (devicePixelRatio || 1) / 2)); } perfQ.n = perfQ.t = 0; } }
-});
+}
 
 // ---------- screens ----------
 function showHome() {
@@ -284,9 +319,11 @@ document.title = t('app.name');
   try {
     V = await createView($('world'), { onProgress: (k) => { $('loadBar').style.width = (k * 100).toFixed(0) + '%'; } });
     layout();
-    portraits = await V.portraits(POOL);
+    // card pictures: pre-rendered files (tools/portraits.py renders them from this page with ?portraits)
+    if (query.has('portraits')) { window.__portraits = await V.portraits(POOL); return; }
+    for (const id of POOL) portraits[id] = CARDS[id].kind === 'spell' ? null : `assets/cards/${id}.png`;
     $('loading').hidden = true;
     if (query.has('fight')) { run = newRun(meta, 7); startFight(); } else showHome();
   } catch (e) { console.error(e); $('loading').firstChild.textContent = String(e); }
 })();
-window.__k = { get mode() { return mode; }, get S() { return S; }, get run() { return run; }, meta, get V() { return V; }, play: (i, x, z) => tryPlay(i, { x, z }), startFight, end: (w) => { S.over = true; S.winner = w ? 0 : 1; if (w) S.flags[0] = Math.max(S.flags[0], 1); } };   // for the browser checks
+window.__k = { get mode() { return mode; }, get S() { return S; }, get run() { return run; }, meta, get V() { return V; }, play: (i, x, z) => tryPlay(i, { x, z }), playFoe: (i, x, z) => play(S, 1, i, x, z), startFight, end: (w) => { S.over = true; S.winner = w ? 0 : 1; if (w) S.flags[0] = Math.max(S.flags[0], 1); } };   // for the browser checks
