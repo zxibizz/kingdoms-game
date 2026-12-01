@@ -1,14 +1,14 @@
 {
-  "name": "Two Kingdoms",
-  "short_name": "Two Kingdoms",
-  "description": "A card battle on a 3D arena: build your deck run by run, no ads, works offline",
+  "name": "İki Krallık",
+  "short_name": "İki Krallık",
+  "description": "3D arenada kart savaşı: desteni oyun oyun kur, reklamsız, çevrimdışı çalışır",
   "lang": "tr",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#1b2233",
-  "theme_color": "#1b2233",
+  "background_color": "#1b2644",
+  "theme_color": "#1b2644",
   "icons": [
     {
       "src": "icons/icon-192.png",

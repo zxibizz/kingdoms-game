@@ -6,7 +6,7 @@ import * as SkeletonUtils from './vendor/jsm/utils/SkeletonUtils.js';
 import { CARDS, BRIDGES, TOWERS, RIVER, zoneOk } from './core.js';
 
 const PAL = { grass: '#6cc844', path: '#e2cf9a', pathEdge: '#a8925f', water: '#3f9ae0', waterDeep: '#2a6ab8', blue: '#3a80f0', red: '#f04838', outline: '#2a1a10' };
-const US = 0.75;                                           // unit size (owner: «юниты великоваты»)
+const US = 0.75;                                           // unit size (the owner found them too big)
 const BS = 0.83;                                           // building size
 const CHAR = { knight: 'knight', shield: 'knight', brute: 'barbarian', axe: 'barbarian', cloudmage: 'mage', battlemage: 'mage', archer: 'rogue_hooded', gang: 'rogue' };
 const SCALE = { knight: 0.5, shield: 0.55, brute: 0.6, axe: 0.55, cloudmage: 0.45, battlemage: 0.5, archer: 0.5, gang: 0.4 };

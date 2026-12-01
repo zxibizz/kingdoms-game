@@ -1,14 +1,14 @@
 {
-  "name": "Two Kingdoms",
-  "short_name": "Two Kingdoms",
-  "description": "A card battle on a 3D arena: build your deck run by run, no ads, works offline",
+  "name": "Dois Reinos",
+  "short_name": "Dois Reinos",
+  "description": "Batalha de cartas numa arena 3D: monte seu baralho partida a partida, sem anúncios, funciona offline",
   "lang": "pt",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#1b2233",
-  "theme_color": "#1b2233",
+  "background_color": "#1b2644",
+  "theme_color": "#1b2644",
   "icons": [
     {
       "src": "icons/icon-192.png",

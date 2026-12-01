@@ -289,4 +289,4 @@ document.title = t('app.name');
     if (query.has('fight')) { run = newRun(meta, 7); startFight(); } else showHome();
   } catch (e) { console.error(e); $('loading').firstChild.textContent = String(e); }
 })();
-window.__k = { get mode() { return mode; }, get S() { return S; }, get run() { return run; }, meta, get V() { return V; }, play: (i, x, z) => tryPlay(i, { x, z }), startFight };   // for the browser checks
+window.__k = { get mode() { return mode; }, get S() { return S; }, get run() { return run; }, meta, get V() { return V; }, play: (i, x, z) => tryPlay(i, { x, z }), startFight, end: (w) => { S.over = true; S.winner = w ? 0 : 1; if (w) S.flags[0] = Math.max(S.flags[0], 1); } };   // for the browser checks

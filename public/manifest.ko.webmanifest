@@ -1,14 +1,14 @@
 {
-  "name": "Two Kingdoms",
-  "short_name": "Two Kingdoms",
-  "description": "A card battle on a 3D arena: build your deck run by run, no ads, works offline",
+  "name": "두 왕국",
+  "short_name": "두 왕국",
+  "description": "3D 아레나 카드 대전: 런을 거듭하며 덱을 키우세요. 광고 없음, 오프라인 지원",
   "lang": "ko",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#1b2233",
-  "theme_color": "#1b2233",
+  "background_color": "#1b2644",
+  "theme_color": "#1b2644",
   "icons": [
     {
       "src": "icons/icon-192.png",
