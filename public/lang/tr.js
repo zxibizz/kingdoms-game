@@ -35,7 +35,7 @@ export default {
   "foe.guard": "Ağır muhafız",
   "foe.siege": "Kuşatma kampı",
   "foe.baron": "Demir Baron",
-  "rule.builder": "Kural: her 30 sn'de bir gözcü kulesi diker",
+  "rule.builder": "Kural: her 35 sn'de bir gözcü kulesi diker",
   "rule.draft": "Kural: düşman uçanlar iki kat hızlı",
   "rule.fog": "Kural: sıradaki kartın gizli",
   "rule.baron": "Kural: daha sağlam kale, daha hızlı enerji",

@@ -35,7 +35,7 @@ export default {
   "foe.guard": "중무장 경비대",
   "foe.siege": "공성 야영지",
   "foe.baron": "철의 남작",
-  "rule.builder": "규칙: 30초마다 감시탑을 세운다",
+  "rule.builder": "규칙: 35초마다 감시탑을 세운다",
   "rule.draft": "규칙: 적 비행 유닛이 두 배 빠르다",
   "rule.fog": "규칙: 다음 카드가 가려진다",
   "rule.baron": "규칙: 성이 더 단단하고 에너지가 빠르다",

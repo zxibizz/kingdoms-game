@@ -35,7 +35,7 @@ export default {
   "foe.guard": "Guarda pesada",
   "foe.siege": "Acampamento de cerco",
   "foe.baron": "O Barão de Ferro",
-  "rule.builder": "Regra: ergue uma torre de vigia a cada 30 s",
+  "rule.builder": "Regra: ergue uma torre de vigia a cada 35 s",
   "rule.draft": "Regra: voadores inimigos vão o dobro da velocidade",
   "rule.fog": "Regra: sua próxima carta fica oculta",
   "rule.baron": "Regra: castelo mais firme, energia mais rápida",

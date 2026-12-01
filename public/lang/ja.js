@@ -35,7 +35,7 @@ export default {
   "foe.guard": "重装衛兵",
   "foe.siege": "攻城キャンプ",
   "foe.baron": "鉄の男爵",
-  "rule.builder": "ルール: 30秒ごとに見張り塔を建てる",
+  "rule.builder": "ルール: 35秒ごとに見張り塔を建てる",
   "rule.draft": "ルール: 敵の飛行ユニットが2倍速",
   "rule.fog": "ルール: 次のカードが見えない",
   "rule.baron": "ルール: 城が頑丈で、エナジーが速い",

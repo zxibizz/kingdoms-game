@@ -4,9 +4,9 @@ import { CARDS, START_DECK, RELICS } from './core.js';
 
 export const STAGES = [
   { fights: [
-    { name: 'border', deck: ['knight', 'gang', 'archer', 'knight', 'gang', 'starfall', 'archer', 'knight'], lvl: 1, skill: 0.2, hp: 0.6 },
-    { name: 'hills', deck: ['knight', 'brute', 'archer', 'gang', 'catapult', 'starfall', 'archer', 'knight'], lvl: 1, skill: 0.3, hp: 0.65 },
-    { name: 'builder', boss: 'builder', deck: ['brute', 'knight', 'archer', 'catapult', 'watchtower', 'starfall', 'battlemage', 'gang'], lvl: 1, skill: 0.4, hp: 0.72 },
+    { name: 'border', deck: ['knight', 'gang', 'archer', 'knight', 'gang', 'starfall', 'archer', 'knight'], lvl: 1, skill: 0.15, hp: 0.5 },
+    { name: 'hills', deck: ['knight', 'gang', 'archer', 'gang', 'catapult', 'starfall', 'archer', 'knight'], lvl: 1, skill: 0.2, hp: 0.5 },
+    { name: 'builder', boss: 'builder', deck: ['knight', 'gang', 'archer', 'catapult', 'knight', 'starfall', 'archer', 'gang'], lvl: 1, skill: 0.2, hp: 0.45 },
   ] },
   { fights: [
     { name: 'archers', deck: ['archer', 'archer', 'battlemage', 'knight', 'gang', 'starfall', 'watchtower', 'brute'], lvl: 1, skill: 0.45, hp: 0.9 },
@@ -63,8 +63,9 @@ export function skip(run) {
 export function afterFight(run, meta, won, rand = Math.random) {
   run.fights++;
   if (!won) { run.over = true; run.won = false; endRun(run, meta); return null; }
-  if (run.stage === 1 && !meta.unlocked.includes('shield')) unlock(run, meta, 'shield');
+  if (run.stage === 0 && run.node === 2 && !meta.unlocked.includes('shield')) unlock(run, meta, 'shield');   // reaching stage 2
   if (run.stage === 2 && run.node === 2 && !meta.unlocked.includes('axe')) unlock(run, meta, 'axe');
+  if (run.stage === STAGES.length - 1 && run.node === 2) { run.over = true; run.won = true; finishWon(run, meta); return null; }   // the final boss: no reward, the run is won
   run.reward = offer(run, meta, rand);
   return run.reward;
 }

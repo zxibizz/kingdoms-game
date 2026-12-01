@@ -35,7 +35,7 @@ export default {
   "foe.guard": "Guardia pesante",
   "foe.siege": "Campo d'assedio",
   "foe.baron": "Il Barone di Ferro",
-  "rule.builder": "Regola: erige una torre di guardia ogni 30 s",
+  "rule.builder": "Regola: erige una torre di guardia ogni 35 s",
   "rule.draft": "Regola: i volanti nemici vanno al doppio della velocità",
   "rule.fog": "Regola: la tua prossima carta è nascosta",
   "rule.baron": "Regola: castello più robusto, energia più rapida",

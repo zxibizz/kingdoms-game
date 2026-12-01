@@ -35,7 +35,7 @@ export default {
   "foe.guard": "Schwere Garde",
   "foe.siege": "Belagerungslager",
   "foe.baron": "Der Eiserne Baron",
-  "rule.builder": "Regel: baut alle 30 s einen Wachturm",
+  "rule.builder": "Regel: baut alle 35 s einen Wachturm",
   "rule.draft": "Regel: gegnerische Flieger sind doppelt so schnell",
   "rule.fog": "Regel: deine nächste Karte ist verdeckt",
   "rule.baron": "Regel: stabileres Schloss, schnellere Energie",

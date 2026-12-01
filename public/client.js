@@ -108,19 +108,19 @@ function sounds() {
   fxSeen = S.fx.length;
 }
 function fightOver() {
-  ended = true; sel = -1; V.setGhost(S, null);
+  ended = true; sel = -1; drag = null; V.setGhost(S, null);
   const won = S.winner === 0; banner(won ? t('battle.win') : t('battle.lose')); won ? sfx.win() : sfx.lose();
-  setTimeout(() => { if (mode === 'battle') $('endBtn').hidden = false; }, 900);
+  afterFight(run, meta, won); saveAll();          // the result counts at once: a reload or leaving cannot replay the fight
+  setTimeout(() => { $('endBtn').hidden = false; }, 900);
 }
 on('endBtn', () => {
-  sfx.tap(); const won = S.winner === 0;
-  afterFight(run, meta, won); saveAll();
+  sfx.tap();
   if (run.over) return showEnd();
   showReward();
 });
 
 // ---------- input on the arena ----------
-function fieldPoint(e) { return V.pick(e.clientX, e.clientY - 46); }   // the ghost stands above the finger, not under it
+function fieldPoint(e, lift = 0) { return V.pick(e.clientX, e.clientY - lift); }   // dragging: the ghost stands above the finger (lift), a tap puts the card where it is
 function overField(e) { return e.clientY < $('hand').getBoundingClientRect().top - 4; }
 function tryPlay(i, p) {
   if (!p || i < 0) return false;
@@ -137,7 +137,7 @@ document.addEventListener('pointerdown', (e) => {
 document.addEventListener('pointermove', (e) => {
   if (mode !== 'battle' || !drag || drag.id !== e.pointerId) return;
   if (!overField(e)) { V.setGhost(S, null); return; }
-  drag.moved = true; const p = fieldPoint(e), c = S.hand[0][drag.i]; if (!p || !c) return;
+  drag.moved = true; const p = fieldPoint(e, 46), c = S.hand[0][drag.i]; if (!p || !c) return;
   const ok = zoneOk(S, 0, c.id, p.x, p.z) && S.energy[0] + 1e-9 >= costOf(S, 0, c.id);
   V.setGhost(S, c.id, p.x, p.z, ok);
 });
@@ -145,7 +145,7 @@ const endDrag = (e) => {
   if (!drag || drag.id !== e.pointerId) return;
   const d = drag; drag = null; V.setGhost(S, null);
   if (mode !== 'battle' || ended) return;
-  if (d.moved && overField(e)) { if (tryPlay(d.i, fieldPoint(e))) sel = -1; drawHand(); }
+  if (d.moved && overField(e)) { if (tryPlay(d.i, fieldPoint(e, 46))) sel = -1; drawHand(); }
 };
 document.addEventListener('pointerup', endDrag);
 document.addEventListener('pointercancel', (e) => { if (drag && drag.id === e.pointerId) { drag = null; V.setGhost(S, null); } });
@@ -178,7 +178,7 @@ function showHome() {
 }
 $('stakes').addEventListener('click', (e) => { const s = e.target.closest('[data-s]'); if (!s) return; meta.stake = +s.dataset.s; saveAll(); showHome(); });
 on('btnNew', () => { sfx.tap(); run = newRun(meta); saveAll(); showMap(); });
-on('btnCont', () => { sfx.tap(); showMap(); });
+on('btnCont', () => { sfx.tap(); if (run.over) return showEnd(); if (run.reward) return showReward(); showMap(); });
 
 function stageDots() {
   return Array.from({ length: STAGES.length }, (_, i) => `<div class="sdot ${i < run.stage ? 'done' : i === run.stage ? 'cur' : ''}">${i < run.stage ? '✓' : i + 1}</div>` + (i < STAGES.length - 1 ? `<div class="sline ${i < run.stage ? 'done' : ''}"></div>` : '')).join('');
@@ -261,7 +261,7 @@ function showEnd() {
   on('btnAgain2', () => { sfx.tap(); run = newRun(meta); saveAll(); showMap(); });
   on('btnEndHome', () => { sfx.tap(); run = null; saveAll(); showHome(); });
 }
-function pause() { if (mode !== 'battle') return; mode = 'pause'; show('pause'); V.setGhost(S, null); drag = null; }
+function pause() { if (mode !== 'battle' || ended) return; mode = 'pause'; show('pause'); V.setGhost(S, null); drag = null; }
 on('btnPause2', pause);
 on('btnResume', () => { mode = 'battle'; show('battle'); });
 on('btnHome', () => { mode = 'map'; showMap(); });   // the fight is left; it starts over next time

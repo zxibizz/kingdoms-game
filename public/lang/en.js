@@ -35,7 +35,7 @@ export default {
   "foe.guard": "Heavy guard",
   "foe.siege": "Siege camp",
   "foe.baron": "The Iron Baron",
-  "rule.builder": "Rule: puts up a watchtower every 30 s",
+  "rule.builder": "Rule: puts up a watchtower every 35 s",
   "rule.draft": "Rule: enemy flyers move twice as fast",
   "rule.fog": "Rule: your next card is hidden",
   "rule.baron": "Rule: sturdier castle, faster energy",

@@ -35,7 +35,7 @@ export default {
   "foe.guard": "Garde lourde",
   "foe.siege": "Camp de siège",
   "foe.baron": "Le Baron de Fer",
-  "rule.builder": "Règle : érige une tour de guet toutes les 30 s",
+  "rule.builder": "Règle : érige une tour de guet toutes les 35 s",
   "rule.draft": "Règle : les volants ennemis vont deux fois plus vite",
   "rule.fog": "Règle : ta prochaine carte est cachée",
   "rule.baron": "Règle : château plus solide, énergie plus rapide",

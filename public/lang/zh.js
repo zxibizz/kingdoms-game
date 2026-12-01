@@ -35,7 +35,7 @@ export default {
   "foe.guard": "重装卫队",
   "foe.siege": "攻城营地",
   "foe.baron": "钢铁男爵",
-  "rule.builder": "规则：每 30 秒建一座哨塔",
+  "rule.builder": "规则：每 35 秒建一座哨塔",
   "rule.draft": "规则：敌方飞行单位速度翻倍",
   "rule.fog": "规则：你的下一张牌被隐藏",
   "rule.baron": "规则：城堡更坚固，能量更快",

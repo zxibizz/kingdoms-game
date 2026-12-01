@@ -35,7 +35,7 @@ export default {
   "foe.guard": "Zware garde",
   "foe.siege": "Belegeringskamp",
   "foe.baron": "De IJzeren Baron",
-  "rule.builder": "Regel: zet elke 30 s een wachttoren neer",
+  "rule.builder": "Regel: zet elke 35 s een wachttoren neer",
   "rule.draft": "Regel: vijandelijke vliegers gaan twee keer zo snel",
   "rule.fog": "Regel: je volgende kaart is verborgen",
   "rule.baron": "Regel: sterker kasteel, snellere energie",

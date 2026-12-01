@@ -35,7 +35,7 @@ export default {
   "foe.guard": "Ciężka straż",
   "foe.siege": "Obóz oblężniczy",
   "foe.baron": "Żelazny Baron",
-  "rule.builder": "Zasada: co 30 s stawia wieżę strażniczą",
+  "rule.builder": "Zasada: co 35 s stawia wieżę strażniczą",
   "rule.draft": "Zasada: wrogie latające jednostki są dwa razy szybsze",
   "rule.fog": "Zasada: twoja następna karta jest ukryta",
   "rule.baron": "Zasada: mocniejszy zamek, szybsza energia",

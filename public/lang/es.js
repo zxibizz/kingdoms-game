@@ -35,7 +35,7 @@ export default {
   "foe.guard": "Guardia pesada",
   "foe.siege": "Campo de asedio",
   "foe.baron": "El Barón de Hierro",
-  "rule.builder": "Regla: levanta una torre de vigía cada 30 s",
+  "rule.builder": "Regla: levanta una torre de vigía cada 35 s",
   "rule.draft": "Regla: los voladores enemigos van el doble de rápido",
   "rule.fog": "Regla: tu próxima carta está oculta",
   "rule.baron": "Regla: castillo más duro, energía más rápida",

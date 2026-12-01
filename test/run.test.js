@@ -46,7 +46,8 @@ test('a loss ends the run and grows the base (capped)', () => {
 });
 
 test('unlocks: shield on reaching stage 2, axe after the stage-3 boss', () => {
-  const m = newMeta(), r = newRun(m, 3); r.stage = 1; afterFight(r, m, true); assert.ok(m.unlocked.includes('shield'));
+  const m = newMeta(), r = newRun(m, 3); r.node = 1; afterFight(r, m, true); assert.ok(!m.unlocked.includes('shield'), 'not before the stage-1 boss');
+  r.node = 2; afterFight(r, m, true); assert.ok(m.unlocked.includes('shield'), 'beating the stage-1 boss reaches stage 2');
   r.stage = 2; r.node = 2; afterFight(r, m, true); assert.ok(m.unlocked.includes('axe'));
 });
 
@@ -56,9 +57,14 @@ test('the AI beats an idle player', () => {
   assert.equal(S.winner, 1); assert.ok(S.flags[1] >= 1);
 });
 
-test('difficulty curve with the AI as the player (recorded 2026-12-01: stage 1 cleared ~45 %, wins ~4 %)', () => {
+test('the final boss ends the run as won, with no reward', () => {
+  const m = newMeta(), r = newRun(m, 4); r.stage = STAGES.length - 1; r.node = 2;
+  assert.equal(afterFight(r, m, true), null); assert.ok(r.over && r.won); assert.equal(m.wins, 1);
+});
+
+test('difficulty curve with the AI as the player (stage 1 cleared most of the time, the whole run rarely)', () => {
   const N = 60; let past1 = 0, won = 0;
   for (let i = 0; i < N; i++) { const r = playRun(newMeta(), 0.75, 1000 + i); if (r.stage >= 1) past1++; if (r.won) won++; }
-  assert.ok(past1 / N >= 0.25 && past1 / N <= 0.9, `stage 1 cleared ${past1}/${N}`);
+  assert.ok(past1 / N >= 0.5 && past1 / N <= 0.95, `stage 1 cleared ${past1}/${N}`);
   assert.ok(won / N <= 0.25, `runs won ${won}/${N}`);
 });

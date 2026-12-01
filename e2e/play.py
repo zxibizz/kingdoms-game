@@ -9,7 +9,7 @@ if not url:
     env = dict(os.environ, PORT='18491', PATH=os.path.expanduser('~/.local/node/bin') + ':' + os.environ['PATH'])
     srv = subprocess.Popen(['node', 'server/server.js'], cwd=pathlib.Path(__file__).parent.parent, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(1.2); url = 'http://127.0.0.1:18491/'
-errs = []
+errs = []; played = 0; mode = after = None
 try:
     with sync_playwright() as p:
         b = p.chromium.launch(args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
@@ -37,8 +37,15 @@ try:
         mode = pg.evaluate("window.__k.mode"); print('mode after fight:', mode)
         if mode == 'reward':
             pg.click('[data-o="1"]'); pg.click('#btnTake'); pg.wait_for_timeout(800); pg.screenshot(path=str(OUT / '8-map2.png'))
-            print('mode:', pg.evaluate("window.__k.mode"), 'node:', pg.evaluate("window.__k.run.node"))
+            after = pg.evaluate("window.__k.mode"); print('mode:', after, 'node:', pg.evaluate("window.__k.run.node"))
         b.close()
 finally:
     if srv: srv.terminate()
 print('errors:', errs[:8])
+fails = []
+if played < 1: fails.append('no card was placed by dragging')
+if mode not in ('reward', 'end'): fails.append(f'after the fight: {mode}')
+if mode == 'reward' and after != 'map': fails.append(f'after the reward: {after}')
+if errs: fails.append('page errors')
+print('FAILED: ' + '; '.join(fails) if fails else 'passed')
+sys.exit(1 if fails else 0)

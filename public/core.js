@@ -47,7 +47,7 @@ export function newFight(opts = {}) {
     energy: (opts.startEnergy || [5, 5]).slice(), regen: (opts.regen || [1, 1]).slice(), played: [0, 0],
     decks, hand: decks.map(d => d.slice(0, HAND)), queue: decks.map(d => d.slice(HAND)),
     towers: [], units: [], builds: [], shots: [], fx: [], flags: [0, 0], log: [],
-    bossTimer: 25,
+    bossTimer: 35,
   };
   if (S.boss === 'baron') S.regen[1] *= 1.15;
   for (const team of [0, 1]) {
@@ -100,14 +100,14 @@ export function play(S, team, i, x, z) {
   S.log.push({ t: S.t, team, card: h.id, x, z });
   return true;
 }
-export function spawn(S, team, id, lvl, x, z) {
+export function spawn(S, team, id, lvl, x, z, count = 0) {
   const c = CARDS[id], k = levelScale(lvl), perk = lvl >= 3 ? c.perk : null;
   if (c.kind === 'spell') return castSpell(S, team, id, lvl, x, z);
   if (c.kind === 'building') {
     const b = { id: S.seq++, team, card: id, lvl, x, z, hp: c.hp * k, maxHp: c.hp * k, r: c.r, life: c.life, age: 0, range: c.range, minRange: c.minRange || 0, dmg: c.dmg * k, rate: c.rate, cd: 1.0, splash: c.splash || 0, hitsAir: !!c.hitsAir, structure: true, perk };
     S.builds.push(b); S.fx.push({ t: S.t, kind: 'deploy', x, z, team }); return [b];
   }
-  const n = (c.count || 1) + (perk === 'more' ? 1 : 0), out = [];
+  const n = count || (c.count || 1) + (perk === 'more' ? 1 : 0), out = [];
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2, d = n > 1 ? 0.32 : 0;
     const u = {
@@ -158,7 +158,7 @@ function hurt(S, e, amount, byTeam) {
     if (e.kind) towerDown(S, e, byTeam);
     else if (!e.structure) {
       S.fx.push({ t: S.t, kind: 'death', x: e.x, z: e.z, team: e.team, card: e.card });
-      if (S.relics[e.team].includes('fallenGang') && e.card !== 'gang') spawn(S, e.team, 'gang', 1, e.x, e.z);
+      if (S.relics[e.team].includes('fallenGang') && e.card !== 'gang') spawn(S, e.team, 'gang', 1, e.x, e.z, 1);
     } else S.fx.push({ t: S.t, kind: 'wreck', x: e.x, z: e.z, team: e.team });
   }
 }
@@ -231,7 +231,7 @@ export function step(S, dt = STEP) {
   }
   if (S.overtime && S.t > FIGHT_TIME + OVERTIME) { end(S, tieBreak(S)); return; }
   for (const team of [0, 1]) S.energy[team] = Math.min(ENERGY_MAX, S.energy[team] + ENERGY_RATE * S.regen[team] * (S.overtime ? 2 : 1) * dt);
-  if (S.boss === 'builder') { S.bossTimer -= dt; if (S.bossTimer <= 0) { S.bossTimer = 30; const x = (S.rnd() * 2 - 1) * 2.2, z = -(4.2 + S.rnd() * 1.2); if (!blocked(S, x, z, 0.45)) { const [b] = spawn(S, 1, 'watchtower', 1, x, z); b.hp = b.maxHp = b.maxHp * 0.6; } } }
+  if (S.boss === 'builder') { S.bossTimer -= dt; if (S.bossTimer <= 0) { S.bossTimer = 35; const x = (S.rnd() * 2 - 1) * 2.2, z = -(4.2 + S.rnd() * 1.2); if (!blocked(S, x, z, 0.45)) { const [b] = spawn(S, 1, 'watchtower', 1, x, z); b.hp = b.maxHp = b.maxHp * 0.6; } } }
 
   // units
   for (const u of S.units) {
