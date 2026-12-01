@@ -3,7 +3,9 @@
 const VERSION = '0.1.0';
 const ASSETS = [
   './',
+  'ai.js',
   'client.js',
+  'core.js',
   'icons/apple-touch-icon.png',
   'icons/favicon-64.png',
   'icons/icon-192.png',
@@ -59,6 +61,8 @@ const ASSETS = [
   'manifest.tr.webmanifest',
   'manifest.webmanifest',
   'manifest.zh.webmanifest',
+  'run.js',
+  'sim.js',
   'version.js',
 ];
 importScripts('kit/sw-core.js');

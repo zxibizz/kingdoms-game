@@ -4,7 +4,7 @@
 
 export const STEP = 1 / 30;
 export const W = 4.6, L = 8.4, RIVER = 0.75, BRIDGES = [-2.6, 2.6], BRIDGE_HALF = 0.62;
-export const FIGHT_TIME = 90, OVERTIME = 45, ENERGY_MAX = 10, ENERGY_RATE = 1 / 2.8, HAND = 4;
+export const FIGHT_TIME = 90, OVERTIME = 45, ENERGY_MAX = 10, ENERGY_RATE = 1 / 2.0, HAND = 4, SPEED_K = 1.15;
 export const TOWERS = { sideX: 1.8, sideZ: 6.25, castleZ: 6.95 };
 
 // ---------- cards ----------
@@ -44,16 +44,16 @@ export function newFight(opts = {}) {
   const S = {
     t: 0, over: false, overtime: false, winner: -1, seq: 1, rnd: r,
     boss: opts.boss || null, relics: opts.relics || [[], []],
-    energy: [5, 5], regen: opts.regen || [1, 1], played: [0, 0],
+    energy: (opts.startEnergy || [5, 5]).slice(), regen: (opts.regen || [1, 1]).slice(), played: [0, 0],
     decks, hand: decks.map(d => d.slice(0, HAND)), queue: decks.map(d => d.slice(HAND)),
     towers: [], units: [], builds: [], shots: [], fx: [], flags: [0, 0], log: [],
-    bossTimer: 20,
+    bossTimer: 25,
   };
-  if (S.boss === 'baron') S.regen[1] *= 1.25;
+  if (S.boss === 'baron') S.regen[1] *= 1.15;
   for (const team of [0, 1]) {
-    const sz = team === 0 ? 1 : -1, hm = (opts.towerHp || [1, 1])[team], cm = (opts.castleHp || [1, 1])[team] * (S.boss === 'baron' && team === 1 ? 1.6 : 1);
-    for (const sx of [-1, 1]) S.towers.push(tower(S, team, 'side', sx * TOWERS.sideX, sz * TOWERS.sideZ, 2400 * hm));
-    S.towers.push(tower(S, team, 'castle', 0, sz * TOWERS.castleZ, 3800 * hm * cm));
+    const sz = team === 0 ? 1 : -1, hm = (opts.towerHp || [1, 1])[team], cm = (opts.castleHp || [1, 1])[team] * (S.boss === 'baron' && team === 1 ? 1.35 : 1);
+    for (const sx of [-1, 1]) S.towers.push(tower(S, team, 'side', sx * TOWERS.sideX, sz * TOWERS.sideZ, 1700 * hm));
+    S.towers.push(tower(S, team, 'castle', 0, sz * TOWERS.castleZ, 2700 * hm * cm));
     if (S.relics[team].includes('castleAwake')) S.towers[S.towers.length - 1].awake = true;
   }
   if (opts.skipBonus) { const t = S.towers.find(t => t.team === 1 && t.kind === 'side' && t.x < 0); t.hp = t.maxHp * 0.5; }
@@ -210,7 +210,7 @@ function moveToward(S, u, tx, tz, stopAt, dt) {
   }
   const dx = gx - u.x, dz = gz - u.z, d = Math.hypot(dx, dz);
   if (d <= stopAt) return true;
-  const sp = u.speed * (u.slow > 0 ? 0.55 : 1) * dt, k = Math.min(1, sp / d);
+  const sp = u.speed * SPEED_K * (u.slow > 0 ? 0.55 : 1) * dt, k = Math.min(1, sp / d);
   u.x += dx * k; u.z += dz * k; u.face = Math.atan2(dx, dz);
   // ground units keep off the water
   if (!u.air && Math.abs(u.z) < RIVER) {
@@ -231,7 +231,7 @@ export function step(S, dt = STEP) {
   }
   if (S.overtime && S.t > FIGHT_TIME + OVERTIME) { end(S, tieBreak(S)); return; }
   for (const team of [0, 1]) S.energy[team] = Math.min(ENERGY_MAX, S.energy[team] + ENERGY_RATE * S.regen[team] * (S.overtime ? 2 : 1) * dt);
-  if (S.boss === 'builder') { S.bossTimer -= dt; if (S.bossTimer <= 0) { S.bossTimer = 20; const x = (S.rnd() * 2 - 1) * 2.6, z = -(2.6 + S.rnd() * 2.2); if (!blocked(S, x, z, 0.45)) spawn(S, 1, 'watchtower', 1, x, z); } }
+  if (S.boss === 'builder') { S.bossTimer -= dt; if (S.bossTimer <= 0) { S.bossTimer = 30; const x = (S.rnd() * 2 - 1) * 2.2, z = -(4.2 + S.rnd() * 1.2); if (!blocked(S, x, z, 0.45)) { const [b] = spawn(S, 1, 'watchtower', 1, x, z); b.hp = b.maxHp = b.maxHp * 0.6; } } }
 
   // units
   for (const u of S.units) {

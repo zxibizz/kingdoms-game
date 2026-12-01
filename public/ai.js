@@ -1,0 +1,106 @@
+// The computer opponent: defends when someone crosses into its half, pushes a lane when it has energy to spare.
+// It plays through the same rules as the player (core.play), so it can only do what the player can.
+import { CARDS, play, costOf, zoneOk, TOWERS } from './core.js';
+
+// skill 0..1: how quickly it reacts and how well it picks a counter
+export function newBrain(team, skill = 0.6, seed = 1) {
+  return { team, skill, wait: 0, push: null, pushAt: 0, r: seedRand(seed) };
+}
+function seedRand(s) { let a = s >>> 0 || 3; return () => ((a = (a * 1664525 + 1013904223) >>> 0) / 4294967296); }
+
+const side = (team) => (team === 0 ? 1 : -1);          // +z for the player, -z for the opponent
+const ownDepth = (team, z) => z * side(team);
+function threats(S, team) {
+  return S.units.filter(u => u.team !== team && ownDepth(team, u.z) > -0.4);
+}
+function cluster(list) {
+  let best = null, bn = 0;
+  for (const a of list) { const n = list.filter(b => Math.hypot(a.x - b.x, a.z - b.z) < 1.4).length; if (n > bn) { bn = n; best = a; } }
+  return best ? { x: best.x, z: best.z, n: bn } : null;
+}
+function hand(S, team) { return S.hand[team].map((c, i) => ({ i, id: c.id, c: CARDS[c.id], cost: costOf(S, team, c.id) })); }
+
+export function think(S, B, dt) {
+  B.wait -= dt;
+  if (B.wait > 0 || S.over) return null;
+  B.wait = 0.3 + (1 - B.skill) * 1.4 * B.r();
+  const team = B.team, e = S.energy[team], H = hand(S, team).filter(h => h.cost <= e + 1e-9);
+  // a weaker opponent sometimes just throws a card somewhere
+  if (H.length && e >= 6 && B.r() > 0.35 + B.skill * 0.75) { const h = H[Math.floor(B.r() * H.length)]; if (h.c.kind !== 'spell') return place(S, team, h.i, (B.r() < 0.5 ? -1 : 1) * 2.6, side(team) * (2 + B.r() * 4)); }
+  const th = threats(S, team);
+  if (th.length) return defend(S, B, th, H);
+  return attack(S, B, H, e);
+}
+
+function defend(S, B, th, H) {
+  const team = B.team, sz = side(team);
+  const air = th.filter(u => u.air), heavy = th.filter(u => u.maxHp >= 1000), crowd = cluster(th);
+  const pressure = th.reduce((a, u) => a + u.hp, 0);
+  if (pressure < 120 && th.length === 1) return null;            // the towers deal with stragglers
+  let pick = null;
+  const score = (h) => {
+    const c = h.c; let s = 0;
+    if (air.length) s += c.hitsAir ? 3 : (c.kind === 'spell' && h.id === 'starfall' ? 2 : -2);
+    if (crowd && crowd.n >= 3) s += (c.splash || h.id === 'starfall') ? 3 : 0;
+    if (heavy.length) s += c.kind === 'unit' && (c.dmg / c.rate) > 70 ? 2 : 0, s += h.id === 'gang' ? 2 : 0;
+    if (c.kind === 'building') s += 1;
+    if (h.id === 'blessing') s -= 3;
+    s -= h.cost * 0.25;
+    return s + (B.r() - 0.5) * (1 - B.skill) * 3;
+  };
+  for (const h of H) { const s = score(h); if (!pick || s > pick.s) pick = { ...h, s }; }
+  if (!pick || pick.s < -1) return null;
+  const tgt = crowd || th[0];
+  let x, z;
+  if (pick.c.kind === 'spell') { if (pick.id === 'blessing') return null; x = tgt.x; z = tgt.z; if (!crowd || crowd.n < 2) { if (th[0].maxHp < 400) return null; } }
+  else if (pick.c.kind === 'building') { x = Math.max(-1.2, Math.min(1.2, tgt.x * 0.4)); z = sz * 3.2; }
+  else { const ranged = pick.c.range > 1.2; x = tgt.x * 0.8; z = sz * Math.max(ownDepth(team, tgt.z) + (ranged ? 2.2 : 0.9), 1.3); }
+  return place(S, team, pick.i, x, z);
+}
+
+function attack(S, B, H, e) {
+  const team = B.team, sz = side(team);
+  if (e < 5 + B.skill * 3 && !(B.push && S.t - B.pushAt < 6)) return null;
+  // follow up a push with support behind the tank; otherwise start one with the heaviest unit at the back
+  const units = H.filter(h => h.c.kind === 'unit');
+  if (B.push && S.t - B.pushAt < 6) {
+    const lead = S.units.find(u => u.id === B.push.lead);
+    const sup = units.filter(h => h.c.range > 1.2 || h.id === 'gang').sort((a, b) => b.cost - a.cost)[0];
+    if (lead && sup && e >= sup.cost + 1) { B.push = null; return place(S, team, sup.i, lead.x, lead.z + sz * 1.2); }
+    if (!lead) B.push = null;
+    return null;
+  }
+  // spend a spell on a damaged tower when full
+  if (e >= 9.5) {
+    const sp = H.find(h => h.id === 'starfall'), low = S.towers.filter(t => t.team !== team && t.hp > 0).sort((a, b) => a.hp - b.hp)[0];
+    if (sp && low && low.hp < 500) return place(S, team, sp.i, low.x, low.z);
+  }
+  if (!units.length) {
+    const b = H.find(h => h.c.kind === 'building'); if (b && e >= 9) return place(S, team, b.i, (B.r() - 0.5) * 2, sz * 3.4);
+    return null;
+  }
+  const lead = units.sort((a, b) => (b.c.hp - a.c.hp))[0];
+  const lane = pickLane(S, team, B);
+  const z = sz * (lead.c.hp >= 1000 ? 6.0 : 2.0);
+  const ok = place(S, team, lead.i, lane * 2.6, z);
+  if (ok) { const u = S.units[S.units.length - 1]; B.push = { lead: u.id, lane }; B.pushAt = S.t; }
+  return ok;
+}
+function pickLane(S, team, B) {
+  // the lane whose enemy tower is weaker; ties broken at random
+  const foe = S.towers.filter(t => t.team !== team && t.kind === 'side');
+  const l = foe.find(t => t.x < 0), r = foe.find(t => t.x > 0);
+  const lh = l ? l.hp / l.maxHp : 0, rh = r ? r.hp / r.maxHp : 0;
+  if (Math.abs(lh - rh) > 0.05) return lh < rh ? -1 : 1;
+  return B.r() < 0.5 ? -1 : 1;
+}
+function place(S, team, i, x, z) {
+  const id = S.hand[team][i].id;
+  // slide the point into the allowed zone if needed
+  for (let k = 0; k < 8; k++) {
+    if (zoneOk(S, team, id, x, z)) return play(S, team, i, x, z) ? { i, id, x, z } : null;
+    z += side(team) * 0.5; x *= 0.9;
+  }
+  return null;
+}
+export const towerSpots = TOWERS;

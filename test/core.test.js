@@ -37,7 +37,7 @@ test('a tower kills a lone weak attacker', () => {
 });
 
 test('energy regenerates and caps at 10', () => {
-  const S = quiet(); const e0 = S.energy[0]; run(S, 2.8); assert.ok(Math.abs(S.energy[0] - e0 - 1) < 0.05, `energy ${S.energy[0]}`);
+  const S = quiet(); const e0 = S.energy[0]; run(S, 1 / ENERGY_RATE); assert.ok(Math.abs(S.energy[0] - e0 - 1) < 0.05, `energy ${S.energy[0]}`);
   run(S, 40); assert.equal(S.energy[0], 10);
 });
 
