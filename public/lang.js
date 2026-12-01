@@ -16,4 +16,7 @@ import tr from './lang/tr.js';
 import zh from './lang/zh.js';
 
 export const GAME_LANGS = { en, de, es, fr, it, ja, ko, nl, pl, pt, ru, tr, zh };
-initI18n({ app: 'kingdoms', langs: GAME_LANGS });
+import { IN_HUB } from './hubnav.js';
+// Inside the hub (all the family's games on one address, the game under its own path) the language is the hub's:
+// picked once there, it is the same in every game.
+initI18n({ app: IN_HUB ? 'hub' : 'kingdoms', langs: GAME_LANGS });

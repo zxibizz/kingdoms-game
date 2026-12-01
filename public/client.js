@@ -1,106 +1,292 @@
-// The page: screens, input and drawing. A placeholder game to start from — a ball bounces around, a tap on it scores
-// a point — that already has everything of the shell wired up: the screen and canvas (kit/shell.js), sound
-// (kit/audio.js), saving (kit/store.js), updates (kit/update.js), the language and settings sheets (kit/ui.js), ?perf.
+// The page: screens and input. The rules are in core.js (fight), ai.js (opponent) and run.js (the run); the 3D arena
+// in view.js. The shell (window, sound, saving, updates, languages, settings) comes from kit/.
 import './lang.js';   // first: it puts the words into the page
+import { initNav, toHub, IN_HUB } from './hubnav.js';
 import { VERSION } from './version.js';
 import { t } from './kit/i18n.js';
-import { initShell, makeCanvas, loop, Quality, view, clamp } from './kit/shell.js';
-import { initAudio, note, burst } from './kit/audio.js';
+import { initShell, loop, view as win } from './kit/shell.js';
+import { initAudio, note, burst, knock, haptic } from './kit/audio.js';
 import { load, save, loadSettings } from './kit/store.js';
 import { initUpdate, home as updateHome } from './kit/update.js';
 import { addIcons } from './kit/icons.js';
 import { $, on, langSheet, settingsSheet, anySheetOpen, versionLabel } from './kit/ui.js';
-import { perfStrip } from './kit/perf.js';
+import { CARDS, newFight, play, step, STEP, FIGHT_TIME, OVERTIME, ENERGY_MAX, costOf, zoneOk } from './core.js';
+import { newBrain, think } from './ai.js';
+import { STAGES, KINDS, newMeta, newRun, fightConfig, afterFight, take, skip, canSkip, current, finishWon, MAX_RELICS, BASE_MAX, POOL } from './run.js';
+import { createView } from './view.js';
 
 addIcons();
-const SET_KEY = 'kingdoms.settings', SAVE_KEY = 'kingdoms.save';
-const settings = loadSettings(SET_KEY, { vol: 0.6, music: 0.4, haptic: true });
-const progress = load(SAVE_KEY, 1, { best: 0 });
-const saveSettings = () => save(SET_KEY, settings);
+const SET_KEY = 'kingdoms.settings', META_KEY = 'kingdoms.meta', RUN_KEY = 'kingdoms.run';
+const settings = loadSettings(SET_KEY, { vol: 0.6, music: 0, haptic: true });
+const meta = { ...newMeta(), ...load(META_KEY, 1, {}) };
+let run = load(RUN_KEY, 1, null);
+const saveAll = () => { save(META_KEY, meta); save(RUN_KEY, run); };
 initAudio(settings);
+const query = new URLSearchParams(location.search);
+const SPEED = Math.max(1, Math.min(20, +(query.get('speed') || 1)));   // for the browser checks
+
+// ---------- sound ----------
+let lastKnock = 0;
 const sfx = {
-  hit() { note(523, { type: 'triangle', vol: 0.22, dur: 0.18, lp: 2400 }); note(1046, { vol: 0.06, dur: 0.25, delay: 0.02 }); },
-  miss() { burst({ f0: 600, f1: 200, vol: 0.18, dur: 0.12 }); },
+  tap() { note(660, { type: 'triangle', vol: 0.12, dur: 0.08 }); },
+  deploy() { note(392, { type: 'triangle', vol: 0.18, dur: 0.16, lp: 2200 }); note(587, { vol: 0.08, dur: 0.2, delay: 0.04 }); haptic(10); },
+  hit() { const n = performance.now(); if (n - lastKnock < 110) return; lastKnock = n; knock(0.35, { f: 180 + Math.random() * 80 }); },
+  spell() { for (let i = 0; i < 5; i++) note(880 + i * 140, { type: 'sine', vol: 0.07, dur: 0.18, delay: i * 0.05 }); },
+  tower() { burst({ f0: 500, f1: 80, vol: 0.32, dur: 0.6 }); knock(1, { f: 90 }); haptic(40); },
+  win() { [523, 659, 784, 1046].forEach((f, i) => note(f, { type: 'triangle', vol: 0.18, dur: 0.3, delay: i * 0.11 })); },
+  lose() { [440, 370, 311, 262].forEach((f, i) => note(f, { type: 'triangle', vol: 0.16, dur: 0.32, delay: i * 0.13 })); },
 };
 
-// ---------- the game ----------
-let mode = 'home', score = 0;
-const ball = { x: 0.5, y: 0.5, vx: 0.31, vy: 0.23, r: 0.07 };
-
 // ---------- screen ----------
-let c = null;
-const quality = new Quality();
-function resize() { c = makeCanvas(document.body, c, { quality: quality.value }); }
-initShell({ resize });
+let V = null, mode = 'load', portraits = {};
+const SCREENS = ['home', 'map', 'battle', 'reward', 'deck', 'end', 'pause'];
+function show(id) { for (const s of SCREENS) $(s).hidden = s !== id && !(id === 'pause' && s === 'battle'); $('bars').hidden = !(id === 'battle' || id === 'pause'); }
+function layout() {
+  const top = win.top || 0, bot = win.insets ? win.insets.b : 0;
+  document.documentElement.style.setProperty('--top', top + 'px'); document.documentElement.style.setProperty('--bot', bot + 'px');
+  if (V) V.resize(win.w || innerWidth, win.h || innerHeight, top + 62, 184 + bot);
+}
+initShell({ resize: layout });
 
-const perf = perfStrip();
-function draw() {
-  const { ctx, W, H, dpr } = c;
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = '#1b2233'; ctx.fillRect(0, 0, W, H);
-  const s = Math.min(W, H), x = ball.x * W, y = ball.y * H;
-  ctx.fillStyle = '#ffd23f';
-  ctx.beginPath(); ctx.arc(x, y, ball.r * s, 0, Math.PI * 2); ctx.fill();
-  if (perf) perf.draw(ctx, W, H, dpr, 'v' + VERSION);
+// ---------- the fight ----------
+let S = null, brain = null, cfg = null, acc = 0, sel = -1, drag = null, ended = false, demo = null, otShown = false;
+function startFight() {
+  cfg = fightConfig(run, meta); S = newFight(cfg); brain = newBrain(1, cfg.skill, cfg.seed);
+  acc = 0; sel = -1; ended = false; otShown = false; mode = 'battle'; show('battle');
+  $('banner').hidden = true; $('endBtn').hidden = true;
+  const f = current(run); $('stageLbl').textContent = `${run.stage + 1}-${run.node + 1} · ${t('foe.' + f.name)}`;
+  $('relicBar').innerHTML = Array.from({ length: MAX_RELICS }, (_, i) => run.relics[i] ? `<span class="rl" title="${t('relic.' + run.relics[i])}">✦</span>` : '<span class="rl e"></span>').join('');
+  drawHand(true);
 }
-function update(dt) {
-  if (mode !== 'play') return;
-  const ar = view.w / view.h, rx = ball.r / (ar > 1 ? ar : 1), ry = ball.r * (ar > 1 ? 1 : ar);
-  ball.x += ball.vx * dt; ball.y += ball.vy * dt;
-  if (ball.x < rx || ball.x > 1 - rx) { ball.vx = -ball.vx; ball.x = clamp(ball.x, rx, 1 - rx); }
-  if (ball.y < ry || ball.y > 1 - ry) { ball.vy = -ball.vy; ball.y = clamp(ball.y, ry, 1 - ry); }
+function newDemo() {
+  const d = newFight({ seed: (Date.now() % 1e6) | 1 }); return { S: d, a: newBrain(0, 0.7, 11), b: newBrain(1, 0.7, 12) };
 }
-loop((dt, t) => {
-  const t0 = performance.now();
-  update(dt);
-  draw();
-  const work = performance.now() - t0;
-  if (perf) perf.frame(t, work);
-  if (mode === 'play' && quality.watch(t - (loop.prev ?? t), work)) resize();
-  loop.prev = t;
+function cardEl(c, { w = '', hidden = false, idx = -1, cost = true } = {}) {
+  const k = CARDS[c.id], img = portraits[c.id], lvl = c.lvl || 1;
+  const art = k.kind === 'spell' ? `<div class="spellArt ${c.id}"></div>` : (img ? `<img src="${img}" alt="">` : '');
+  const dots = [1, 2, 3].map(i => `<b class="${i <= lvl ? (lvl === 3 ? 'max' : 'on') : ''}"></b>`).join('');
+  return `<div class="kc${hidden ? ' hid' : ''}" ${idx >= 0 ? `data-i="${idx}"` : ''} style="${w}"><div class="cf">${art}<div class="lv">${dots}</div>${cost ? `<div class="gem"><span>${k.cost}</span></div>` : ''}</div><div class="nm">${t('card.' + c.id)}</div></div>`;
+}
+let handKey = '';
+function drawHand(force = false) {
+  const key = S.hand[0].map(c => c.id + c.lvl).join() + '|' + (S.queue[0][0]?.id || '');
+  if (key !== handKey || force) {
+    handKey = key;
+    $('handRow').innerHTML = S.hand[0].map((c, i) => cardEl(c, { idx: i })).join('');
+    $('nextCard').innerHTML = cardEl(S.queue[0][0], { hidden: cfg.boss === 'fog', cost: false });
+    $('nextCard').querySelector('.nm').remove();
+  }
+  // affordability and energy every frame
+  const e = S.energy[0];
+  [...$('handRow').children].forEach((el, i) => { el.classList.toggle('no', e + 1e-9 < costOf(S, 0, S.hand[0][i].id)); el.classList.toggle('sel', i === sel); });
+  $('manaN').textContent = String(Math.floor(e));
+  const bar = $('manaBar'); if (!bar.children.length) bar.innerHTML = '<div class="seg"><i></i></div>'.repeat(ENERGY_MAX);
+  [...bar.children].forEach((s, i) => { s.firstChild.style.width = Math.max(0, Math.min(1, e - i)) * 100 + '%'; });
+}
+const barPool = [];
+function drawBars() {
+  const list = V.bars(S), host = $('bars');
+  while (barPool.length < list.length) { const d = document.createElement('div'); d.className = 'hb'; d.innerHTML = '<i></i>'; host.appendChild(d); barPool.push(d); }
+  barPool.forEach((d, i) => {
+    const b = list[i]; if (!b) { d.style.display = 'none'; return; }
+    d.style.display = ''; d.className = 'hb' + (b.n ? ' tw' : '');
+    d.style.left = (b.x - b.w / 2) + 'px'; d.style.top = Math.max((win.top || 0) + 58, b.y - 12) + 'px'; d.style.width = b.w + 'px';
+    d.firstChild.style.width = (b.f * 100) + '%'; d.firstChild.style.background = b.team === 0 ? '#3a80f0' : '#f04838';
+  });
+}
+function hud() {
+  $('fl0').textContent = S.flags[0]; $('fl1').textContent = S.flags[1];
+  const left = S.overtime ? FIGHT_TIME + OVERTIME - S.t : FIGHT_TIME - S.t, s = Math.max(0, Math.ceil(left));
+  $('timer').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; $('timer').style.color = S.overtime ? '#ff9a7a' : '';
+  if (S.overtime && !otShown) { otShown = true; banner(t('battle.overtime'), true); setTimeout(() => { if (!ended) $('banner').hidden = true; }, 1800); }
+}
+function banner(text, small = false) { $('banner').hidden = false; $('banner').classList.toggle('small', small); $('banner').firstChild.textContent = text; }
+let fxSeen = 0;
+function sounds() {
+  if (S.fx.length < fxSeen) fxSeen = 0;
+  for (let i = fxSeen; i < S.fx.length; i++) { const f = S.fx[i]; if (f.kind === 'hit') sfx.hit(); if (f.kind === 'towerDown') sfx.tower(); if (f.kind === 'starfall' || f.kind === 'blessing') sfx.spell(); }
+  fxSeen = S.fx.length;
+}
+function fightOver() {
+  ended = true; sel = -1; V.setGhost(S, null);
+  const won = S.winner === 0; banner(won ? t('battle.win') : t('battle.lose')); won ? sfx.win() : sfx.lose();
+  setTimeout(() => { if (mode === 'battle') $('endBtn').hidden = false; }, 900);
+}
+on('endBtn', () => {
+  sfx.tap(); const won = S.winner === 0;
+  afterFight(run, meta, won); saveAll();
+  if (run.over) return showEnd();
+  showReward();
 });
 
+// ---------- input on the arena ----------
+function fieldPoint(e) { return V.pick(e.clientX, e.clientY - 46); }   // the ghost stands above the finger, not under it
+function overField(e) { return e.clientY < $('hand').getBoundingClientRect().top - 4; }
+function tryPlay(i, p) {
+  if (!p || i < 0) return false;
+  const c = S.hand[0][i]; if (!c) return false;
+  if (!play(S, 0, i, p.x, p.z)) return false;
+  sfx.deploy(); return true;
+}
 document.addEventListener('pointerdown', (e) => {
-  if (mode !== 'play' || e.target !== c.cv) return;
-  const s = Math.min(view.w, view.h), dx = e.clientX - ball.x * view.w, dy = e.clientY - ball.y * view.h;
-  if (Math.hypot(dx, dy) < ball.r * s * 1.4) {
-    score++; $('score').textContent = String(score); sfx.hit();
-    ball.vx *= 1.05; ball.vy *= 1.05;
-  } else sfx.miss();
+  if (mode !== 'battle' || ended) return;
+  const card = e.target.closest('#handRow .kc');
+  if (card) { e.preventDefault(); const i = +card.dataset.i; sel = sel === i && !drag ? -1 : i; drag = { i, id: e.pointerId, moved: false }; try { $('hand').setPointerCapture(e.pointerId); } catch {} sfx.tap(); drawHand(); return; }
+  if (sel >= 0 && overField(e) && e.target.id === 'gl') { const p = fieldPoint(e); if (tryPlay(sel, p)) sel = -1; V.setGhost(S, null); drawHand(); }
+});
+document.addEventListener('pointermove', (e) => {
+  if (mode !== 'battle' || !drag || drag.id !== e.pointerId) return;
+  if (!overField(e)) { V.setGhost(S, null); return; }
+  drag.moved = true; const p = fieldPoint(e), c = S.hand[0][drag.i]; if (!p || !c) return;
+  const ok = zoneOk(S, 0, c.id, p.x, p.z) && S.energy[0] + 1e-9 >= costOf(S, 0, c.id);
+  V.setGhost(S, c.id, p.x, p.z, ok);
+});
+const endDrag = (e) => {
+  if (!drag || drag.id !== e.pointerId) return;
+  const d = drag; drag = null; V.setGhost(S, null);
+  if (mode !== 'battle' || ended) return;
+  if (d.moved && overField(e)) { if (tryPlay(d.i, fieldPoint(e))) sel = -1; drawHand(); }
+};
+document.addEventListener('pointerup', endDrag);
+document.addEventListener('pointercancel', (e) => { if (drag && drag.id === e.pointerId) { drag = null; V.setGhost(S, null); } });
+
+// ---------- the loop ----------
+const perfQ = { n: 0, t: 0, step: 0 };
+loop((dt) => {
+  if (!V) return;
+  if (mode === 'battle' && !ended) {
+    acc += dt * SPEED; while (acc >= STEP) { think(S, brain, STEP); step(S); acc -= STEP; if (S.over) break; }
+    if (S.over && !ended) fightOver();
+  }
+  if (mode === 'battle' || mode === 'pause') { V.sync(S, mode === 'battle' ? dt : 0); V.render(); drawBars(); drawHand(); hud(); if (mode === 'battle') sounds(); }
+  else if (mode === 'home' || mode === 'map') {
+    if (!demo || demo.S.over) demo = newDemo();
+    acc += dt; while (acc >= STEP) { think(demo.S, demo.a, STEP); think(demo.S, demo.b, STEP); step(demo.S); acc -= STEP; }
+    V.sync(demo.S, dt); V.render();
+  }
+  // a slow device: lower the resolution once or twice
+  if (mode === 'battle') { perfQ.n++; perfQ.t += dt; if (perfQ.n >= 120) { const avg = perfQ.t / perfQ.n; if (avg > 0.028 && perfQ.step < 2) { perfQ.step++; V.setQuality([2, 1.5, 1][perfQ.step] * Math.min(1, (devicePixelRatio || 1) / 2)); } perfQ.n = perfQ.t = 0; } }
 });
 
 // ---------- screens ----------
 function showHome() {
-  mode = 'home';
-  $('hud').hidden = true; $('pause').hidden = true; $('home').hidden = false;
-  $('bestN').textContent = String(progress.best);
+  mode = 'home'; show('home'); demo = null;
+  $('btnCont').hidden = !(run && !run.over);
+  $('homeMeta').textContent = `${t('menu.base', meta.base)} · ${t('menu.best', meta.best)}`;
+  $('stakes').innerHTML = meta.maxStake > 0 ? Array.from({ length: meta.maxStake + 1 }, (_, s) => `<span class="chip2${meta.stake === s ? ' on' : ''}" data-s="${s}">${t('menu.stake', s)}</span>`).join('') : '';
   updateHome();
 }
-function startGame() {
-  mode = 'play'; score = 0; $('score').textContent = '0';
-  Object.assign(ball, { x: 0.5, y: 0.5, vx: 0.31, vy: 0.23 });
-  $('home').hidden = true; $('pause').hidden = true; $('hud').hidden = false;
+$('stakes').addEventListener('click', (e) => { const s = e.target.closest('[data-s]'); if (!s) return; meta.stake = +s.dataset.s; saveAll(); showHome(); });
+on('btnNew', () => { sfx.tap(); run = newRun(meta); saveAll(); showMap(); });
+on('btnCont', () => { sfx.tap(); showMap(); });
+
+function stageDots() {
+  return Array.from({ length: STAGES.length }, (_, i) => `<div class="sdot ${i < run.stage ? 'done' : i === run.stage ? 'cur' : ''}">${i < run.stage ? '✓' : i + 1}</div>` + (i < STAGES.length - 1 ? `<div class="sline ${i < run.stage ? 'done' : ''}"></div>` : '')).join('');
 }
-function pause() {
-  if (mode !== 'play') return;
-  mode = 'pause'; $('pause').hidden = false;
+const TAGC = { warmup: '#6aa84f', strong: '#e89a3a', boss: '#7d5ad8' };
+function showMap() {
+  mode = 'map'; show('map');
+  const st = STAGES[run.stage];
+  const fights = st.fights.map((f, i) => {
+    const done = i < run.node, cur = i === run.node, skipped = run.skipped.some(([s, n]) => s === run.stage && n === i);
+    const kind = KINDS[i];
+    let extra = '';
+    if (cur) extra = `<div class="fbtns"><button class="gbtn" id="btnFight">${t('map.fight')}</button>${canSkip(run) ? `<button class="gbtn alt" id="btnSkip">${t('map.skip')}</button>` : ''}</div>${canSkip(run) ? `<div class="hint">${t('map.skipHint')}</div>` : ''}`;
+    if (f.boss) extra += `<p style="margin-top:6px;color:#c8b0ff">${t('map.noSkip')}</p>`;
+    return `<div class="panel fight ${done ? 'done' : ''} ${cur ? 'cur' : ''}"><div class="pic">${portraits[f.deck.find(id => portraits[id])] ? `<img src="${portraits[f.deck.find(id => portraits[id])]}" style="width:100%;height:100%;object-fit:contain">` : ''}</div><div style="flex:1;min-width:0">
+      <span class="tag2" style="background:${TAGC[kind]}">${t('kind.' + kind)}</span> ${done ? `<span class="tag2" style="background:#49b04a">${t(skipped ? 'map.skipped' : 'map.done')}</span>` : ''}
+      <h3>${t('foe.' + f.name)}</h3>${f.boss ? `<p>${t('rule.' + f.boss)}</p>` : ''}${extra}</div></div>`;
+  }).join('');
+  const deck = run.deck.map(c => cardEl(c)).join('');
+  const relics = Array.from({ length: MAX_RELICS }, (_, i) => run.relics[i] ? `<span class="rl" title="${t('relicd.' + run.relics[i])}">✦</span>` : '<span class="rl e"></span>').join('');
+  $('map').innerHTML = `<div class="bar" style="width:100%"><span><button class="ib solid" id="btnMapHome" data-t-aria="kit.home" aria-label="${t('kit.home')}"><svg><use href="#i-home"/></svg></button></span><span></span></div>
+    <h1 class="title" style="margin-top:0;font-size:30px">${t('map.stage', run.stage + 1, STAGES.length)}</h1>
+    <div class="stages">${stageDots()}</div><div class="sub" style="align-self:flex-end;margin-right:4%">${t('map.final')}: ${t('foe.' + STAGES[STAGES.length - 1].fights[2].name)}</div>
+    ${fights}
+    <div class="panel deckBox"><div class="top"><span>${t('map.deck')}</span><span style="display:flex;gap:4px;align-items:center"><span class="sub">${t('map.relics', run.relics.length)}</span>${relics}</span></div><div class="deckStrip">${deck}</div></div>`;
+  on('btnMapHome', () => { sfx.tap(); showHome(); });
+  if ($('btnFight')) on('btnFight', () => { sfx.tap(); startFight(); });
+  if ($('btnSkip')) on('btnSkip', () => { sfx.tap(); skip(run); saveAll(); showMap(); });
 }
-function endGame() {
-  if (score > progress.best) { progress.best = score; save(SAVE_KEY, progress); }
-  showHome();
+
+let choice = -1;
+function optEl(o, i) {
+  let vis = '', title = '', desc = '', kind = t('reward.' + o.type);
+  if (o.type === 'card') { vis = cardEl({ id: o.id, lvl: 1 }); title = t('card.' + o.id); desc = `${t('cardd.' + o.id)}. ${t('reward.newIn')}`; }
+  if (o.type === 'upgrade') { const c = run.deck[o.index]; vis = cardEl({ id: c.id, lvl: c.lvl + 1 }); title = t('card.' + c.id); desc = t('reward.lvl', c.lvl, c.lvl + 1) + (c.lvl + 1 === 3 ? `. ${t('perk.' + c.id)}` : ''); }
+  if (o.type === 'relic') { vis = '<div class="relicBig">✦</div>'; title = t('relic.' + o.id); desc = t('relicd.' + o.id); }
+  return `<div class="panel opt ${choice === i ? 'sel' : ''}" data-o="${i}"><span class="tag2" style="background:${o.type === 'card' ? '#3a80f0' : o.type === 'upgrade' ? '#e89a3a' : '#7d5ad8'}">${kind}</span>${vis}<h4>${title}</h4><p>${desc}</p></div>`;
 }
-on('btnPlay', startGame);
-on('btnPause', pause);
-on('btnResume', () => { mode = 'play'; $('pause').hidden = true; });
-on('btnHome', endGame);
-on('btnAgain', () => { endGame(); startGame(); });
-const langs = langSheet({ beforeReload: () => save(SAVE_KEY, progress) });
-const sets = settingsSheet(settings, { save: saveSettings });
+function showReward() {
+  mode = 'reward'; show('reward'); choice = -1;
+  const draw = () => {
+    $('reward').innerHTML = `<h1 class="title" style="margin-top:3vh">${t('battle.win')}</h1><div class="sub">${t('foe.' + current(run).name)}</div>
+      <h2 style="margin:16px 0 0">${t('reward.title')}</h2><div class="opts">${run.reward.map(optEl).join('')}</div>
+      <button class="gbtn gold" id="btnTake" style="margin-top:18px" ${choice < 0 ? 'disabled' : ''}>${t('reward.take')}</button>`;
+    $('reward').querySelectorAll('[data-o]').forEach(el => el.addEventListener('click', () => { choice = +el.dataset.o; sfx.tap(); draw(); }));
+    on('btnTake', () => {
+      const o = run.reward[choice]; if (!o) return; sfx.tap();
+      if (o.type === 'card') return showDeck(o);
+      take(run, o); saveAll(); afterTake();
+    });
+  };
+  draw();
+}
+function afterTake() { if (run.over && run.won) { finishWon(run, meta); saveAll(); return showEnd(); } showMap(); }
+function showDeck(o) {
+  mode = 'deck'; show('deck'); let pick = -1;
+  const draw = () => {
+    $('deck').innerHTML = `<h1 class="title" style="margin-top:2vh;font-size:30px">${t('deck.title')}</h1><div class="sub">${t('deck.always8')}</div>
+      <div class="panel" style="display:flex;gap:12px;align-items:center;padding:10px 14px;margin-top:12px;width:min(350px,92vw)"><div style="width:70px">${cardEl({ id: o.id, lvl: 1 })}</div><div><b>${t('card.' + o.id)}</b><div class="sub" style="text-align:left">${t('cardd.' + o.id)}</div></div></div>
+      <div class="deckGrid">${run.deck.map((c, i) => cardEl(c).replace('class="kc', `class="kc${pick === i ? ' out' : ''}" data-r="${i}`)).join('')}</div>
+      <div class="stack" style="margin-top:16px"><button class="gbtn gold" id="btnReplace" ${pick < 0 ? 'disabled' : ''}>${pick < 0 ? t('reward.take') : t('deck.replace', t('card.' + run.deck[pick].id))}</button><button class="gbtn alt" id="btnDecline">${t('deck.decline')}</button></div>`;
+    $('deck').querySelectorAll('[data-r]').forEach(el => el.addEventListener('click', () => { pick = +el.dataset.r; sfx.tap(); draw(); }));
+    on('btnReplace', () => { if (pick < 0) return; sfx.tap(); take(run, o, pick); saveAll(); afterTake(); });
+    on('btnDecline', () => { sfx.tap(); take(run, null); saveAll(); afterTake(); });
+  };
+  draw();
+}
+function showEnd() {
+  mode = 'end'; show('end');
+  const won = run.won, f = !won ? current(run) : null;
+  const base = meta.base, bar = Array.from({ length: BASE_MAX }, (_, i) => `<i class="${i < base - 1 ? 'on' : i === base - 1 ? 'new' : ''}"></i>`).join('');
+  const unl = run.unlockedNow.map(id => `<div class="panel" style="display:flex;gap:12px;align-items:center;padding:10px;width:min(350px,92vw);margin-top:10px"><div style="width:62px">${cardEl({ id, lvl: 1 })}</div><div><span class="tag2" style="background:#e8a530">${t('end.unlocked')}</span><div><b>${t('card.' + id)}</b></div></div></div>`).join('');
+  $('end').innerHTML = `<h1 class="title" style="margin-top:4vh">${won ? t('end.won') : t('end.lost')}</h1>
+    ${f ? `<div class="sub">${t('end.where', run.stage + 1, t('foe.' + f.name))}</div>` : ''}
+    <div class="stat"><div>${run.fights}<small>${t('end.fights')}</small></div><div>${run.relics.length}<small>${t('end.relics')}</small></div></div>
+    <div class="sub" style="margin-top:12px">${t('end.reset')}</div>${unl}
+    <div class="panel" style="padding:12px;width:min(350px,92vw);margin-top:12px"><div style="display:flex;justify-content:space-between"><b>${t('end.base')}</b><span class="sub">${base}/${BASE_MAX}</span></div><div class="baseBar">${bar}</div><div class="sub" style="text-align:left;margin-top:6px">${t('end.baseHint')}</div></div>
+    ${won && meta.maxStake > (run.stake || 0) ? `<div class="hint" style="margin-top:10px">${t('end.stake', meta.maxStake)}</div>` : ''}
+    <div class="stack" style="margin-top:18px"><button class="gbtn gold" id="btnAgain2">${t('end.again')}</button><button class="gbtn alt" id="btnEndHome">${t('kit.home')}</button></div>`;
+  on('btnAgain2', () => { sfx.tap(); run = newRun(meta); saveAll(); showMap(); });
+  on('btnEndHome', () => { sfx.tap(); run = null; saveAll(); showHome(); });
+}
+function pause() { if (mode !== 'battle') return; mode = 'pause'; show('pause'); V.setGhost(S, null); drag = null; }
+on('btnPause2', pause);
+on('btnResume', () => { mode = 'battle'; show('battle'); });
+on('btnHome', () => { mode = 'map'; showMap(); });   // the fight is left; it starts over next time
+
+const langs = langSheet({ beforeReload: saveAll });
+const sets = settingsSheet(settings, { save: () => save(SET_KEY, settings), preview: sfx.tap });
 on('btnLang', () => langs.open());
 on('btnSet', () => sets.open());
 on('btnPauseSet', () => sets.open());
+$('btnHub').hidden = !IN_HUB;
+$('btnHub').addEventListener('click', (e) => { e.preventDefault(); toHub(); });
+initNav({ inside: () => mode !== 'home' && mode !== 'load', back: () => { if (mode === 'battle') pause(); else if (mode === 'map' || mode === 'end') showHome(); } });
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 initUpdate({ button: $('btnUpdate'), idle: () => mode === 'home' && !anySheetOpen() });
 versionLabel($('home'), VERSION);
 document.title = t('app.name');
-showHome();
+
+// ---------- start ----------
+(async () => {
+  try {
+    V = await createView($('world'), { onProgress: (k) => { $('loadBar').style.width = (k * 100).toFixed(0) + '%'; } });
+    layout();
+    portraits = await V.portraits(POOL);
+    $('loading').hidden = true;
+    if (query.has('fight')) { run = newRun(meta, 7); startFight(); } else showHome();
+  } catch (e) { console.error(e); $('loading').firstChild.textContent = String(e); }
+})();
+window.__k = { get mode() { return mode; }, get S() { return S; }, get run() { return run; }, meta, get V() { return V; }, play: (i, x, z) => tryPlay(i, { x, z }), startFight };   // for the browser checks

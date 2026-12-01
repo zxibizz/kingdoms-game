@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<meta name="theme-color" content="#1b2233">
+<meta name="theme-color" content="#1b2644">
 <meta name="description" content="">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -16,40 +16,152 @@
 <link rel="icon" href="icons/icon-192.png" sizes="192x192">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="kit/ui.css">
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
 <style>
-  /* the game's colours and its own screens; the shell's rules are in kit/ui.css */
-  :root { --bg: #1b2233; }
-  #home h1 { margin: 8vh 0 0; font-size: clamp(40px, 14vw, 96px); font-weight: 800; letter-spacing: -.02em; }
-  #home .cta { margin: auto; }
-  #best { margin-bottom: 8vh; }
+  :root { --bg: #1b2644; --gold: #e8c25a; --gold-d: #5a3e10; --navy: #1b2644; --navy-l: #3c5290; --blue: #3a80f0; --red: #f04838; --mana: #4ab8ff; }
+  #gl { position: absolute; left: 0; top: 0; touch-action: none; }
+  .panel { background: linear-gradient(#3c5290, #1b2644); border: 2px solid var(--gold); border-radius: 16px; box-shadow: 0 0 0 2px var(--gold-d), inset 0 2px 0 #ffffff30, inset 0 -3px 0 #00000040, 0 4px 0 #00000050; color: #fdf3d8; }
+  .gbtn { font: inherit; font-weight: 900; color: #fff; border: 0; border-radius: 16px; padding: 14px 22px; font-size: 19px; background: linear-gradient(#5a9cff, #2f6ad0); box-shadow: 0 0 0 2px var(--gold), 0 0 0 4px var(--gold-d), 0 5px 0 #0007; text-shadow: 0 2px 0 #0006; cursor: pointer; }
+  .gbtn.alt { background: linear-gradient(#5a6a90, #33405e); }
+  .gbtn.gold { background: linear-gradient(#ffd96a, #e0a020); color: #3a2400; text-shadow: none; }
+  .gbtn:disabled { filter: grayscale(.8) brightness(.8); }
+  .scr { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; color: #fdf3d8; padding: calc(var(--top, 0px) + 12px) 14px calc(var(--bot, 0px) + 14px); overflow-y: auto; }
+  .scr[hidden] { display: none; }
+  .bg { background: radial-gradient(circle at 50% 0, #34477a, #121a30); }
+  h1.title { font-size: clamp(38px, 11vw, 64px); font-weight: 1000; margin: 6vh 0 4px; text-align: center; color: #ffe9a8; text-shadow: 0 3px 0 #5a3e10, 0 6px 14px #0008; line-height: 1; }
+  .sub { color: #d9bd7d; font-weight: 800; font-size: 14px; text-align: center; }
+  .stack { display: flex; flex-direction: column; gap: 14px; align-items: stretch; width: min(320px, 86vw); margin: auto; }
+  .row2 { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+  .chip2 { padding: 6px 12px; border-radius: 12px; background: #ffffff14; font-weight: 900; font-size: 13px; }
+  .chip2.on { background: var(--gold); color: #3a2400; }
+  #homeArt { position: absolute; inset: 0; z-index: -1; opacity: .35; }
+  /* battle hud */
+  #hud2 { position: absolute; left: 0; right: 0; top: calc(var(--top, 0px) + 8px); height: 50px; pointer-events: none; }
+  #hud2 > * { pointer-events: auto; }
+  #btnPause2 { position: absolute; left: 12px; top: 0; width: 46px; height: 46px; display: flex; gap: 5px; align-items: center; justify-content: center; cursor: pointer; }
+  #btnPause2 i { width: 5px; height: 17px; border-radius: 2px; background: #fdf3d8; }
+  #score { position: absolute; left: 66px; right: 96px; top: 0; height: 46px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; }
+  .fl { font-size: 19px; font-weight: 1000; display: flex; align-items: center; gap: 5px; text-shadow: 0 2px 0 #0008; }
+  .fl b { width: 3px; height: 18px; background: #8b6b4a; position: relative; }
+  .fl b:after { content: ''; position: absolute; left: 3px; top: 1px; border-left: 12px solid var(--c); border-top: 4px solid transparent; border-bottom: 4px solid transparent; }
+  .mid { text-align: center; line-height: 1.05; } .mid small { display: block; font-size: 11px; color: #e8cf8a; } .mid span { font-size: 21px; font-weight: 1000; text-shadow: 0 2px 0 #0008; }
+  #relicBar { position: absolute; right: 8px; top: 12px; display: flex; gap: 3px; }
+  .rl { width: 22px; height: 22px; border-radius: 50%; background: linear-gradient(#3c5290, #1b2644); border: 2px solid var(--gold); color: #ffe680; font-size: 11px; display: flex; align-items: center; justify-content: center; }
+  .rl.e { background: none; border-style: dashed; }
+  #bars { position: absolute; inset: 0; pointer-events: none; }
+  .hb { position: absolute; height: 7px; border-radius: 4px; background: #1a1420; box-shadow: 0 0 0 1.5px #1a1420; overflow: hidden; }
+  .hb i { display: block; height: 100%; border-radius: 4px; box-shadow: inset 0 2px 0 #ffffff70; }
+  .hb.tw { height: 9px; } .hb em { position: absolute; left: 0; right: 0; top: -12px; text-align: center; font: 900 9px/1 sans-serif; color: #fff; text-shadow: 0 1px 0 #000; font-style: normal; }
+  #hand { position: absolute; left: 0; right: 0; bottom: 0; height: calc(184px + var(--bot, 0px)); background: repeating-linear-gradient(45deg, #ffffff10 0 6px, #0000 6px 12px), linear-gradient(#24305a, #121a30); border-top: 3px solid var(--gold); box-shadow: 0 -2px 0 var(--gold-d), inset 0 3px 0 #ffffff20; touch-action: none; }
+  #handRow { position: absolute; left: 60px; right: 8px; top: 8px; display: flex; gap: 6px; justify-content: space-between; }
+  #next { position: absolute; left: 8px; top: 10px; width: 46px; text-align: center; }
+  #next .lbl { color: #ffffffc0; font-size: 11px; font-weight: 900; margin-bottom: 2px; }
+  .kc { position: relative; flex: 1 1 0; max-width: 84px; touch-action: none; cursor: pointer; }
+  .cf { position: relative; aspect-ratio: 76 / 99; border-radius: 12px; background: linear-gradient(160deg, #fff 0%, #dce8fb 38%, #c6d6f2 72%, #9fb4dc 100%); border: 2.6px solid var(--gold); box-shadow: 0 0 0 1.6px var(--gold-d), inset 0 0 0 1.4px #fff6d0, 0 4px 0 #00000055; transition: transform .12s; }
+  .cf:before { content: ''; position: absolute; left: 6px; right: 6px; top: 3px; height: 18%; border-radius: 8px; background: linear-gradient(#ffffff90, #fff0); }
+  .cf img { position: absolute; left: 0; top: -2px; width: 100%; height: calc(100% - 10px); object-fit: contain; }
+  .kc.sel .cf { transform: translateY(-10px) scale(1.04); box-shadow: 0 0 0 1.6px var(--gold-d), 0 0 16px 4px #ffe680, 0 4px 0 #00000055; }
+  .kc.no .cf { filter: grayscale(.7) brightness(.75); }
+  .kc.hid .cf img { visibility: hidden; } .kc.hid .cf:after { content: '?'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 34px; font-weight: 1000; color: #33405e; }
+  .lv { position: absolute; left: 50%; bottom: 5px; transform: translateX(-50%); display: flex; gap: 3px; padding: 2px 5px; border-radius: 7px; background: #1a2238; border: 1.2px solid var(--gold); }
+  .lv b { width: 7px; height: 7px; border-radius: 50%; border: 1px solid #0006; background: #fff; } .lv b.on { background: var(--blue); } .lv b.max { background: #f2c12e; }
+  .gem { position: absolute; left: -7px; top: -8px; width: 24px; height: 28px; clip-path: polygon(50% 0, 100% 38%, 50% 100%, 0 38%); background: radial-gradient(circle at 35% 30%, #e0f6ff, #4ab8ff 50%, #1a5ab8); display: flex; align-items: center; justify-content: center; }
+  .gem span { color: #fff; font-size: 13px; font-weight: 1000; margin-top: 2px; text-shadow: 0 1px 0 #000, 0 0 2px #000; }
+  .nm { margin-top: 3px; text-align: center; color: #fff8ec; font-size: 11.5px; font-weight: 900; line-height: 1.05; }
+  .spellArt { position: absolute; inset: 8% 6% 16%; border-radius: 10px; }
+  .spellArt.starfall { background: radial-gradient(circle, #fff6c0 0 22%, #ffd040 23% 26%, #fff0 27%), radial-gradient(circle at 25% 25%, #ffe680 0 9%, #fff0 10%), radial-gradient(circle at 75% 35%, #ffe680 0 8%, #fff0 9%), radial-gradient(circle at 60% 78%, #ffe680 0 7%, #fff0 8%); }
+  .spellArt.blessing { background: radial-gradient(circle, #e8ffe0 0 20%, #7aff8a 21% 25%, #fff0 26%), radial-gradient(circle at 30% 70%, #b8ffc0 0 8%, #fff0 9%), radial-gradient(circle at 72% 28%, #b8ffc0 0 8%, #fff0 9%); }
+  #mana { position: absolute; left: 12px; right: 12px; top: 146px; display: flex; align-items: center; gap: 8px; }
+  .mgem { width: 31px; height: 36px; flex: none; clip-path: polygon(50% 0, 100% 38%, 50% 100%, 0 38%); background: radial-gradient(circle at 35% 30%, #e0f6ff, #4ab8ff 50%, #1a5ab8); display: flex; align-items: center; justify-content: center; } .mgem span { color: #fff; font-size: 15px; font-weight: 1000; text-shadow: 0 1px 0 #000; }
+  .mbar { flex: 1; display: flex; gap: 3px; padding: 3px; border-radius: 8px; background: #0a0e1a; box-shadow: 0 0 0 2px var(--gold), 0 0 0 3.4px var(--gold-d); }
+  .seg { flex: 1; height: 16px; border-radius: 5px; position: relative; overflow: hidden; background: #ffffff14; box-shadow: inset 0 0 0 1px #0009; }
+  .seg i { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(#9ae0ff, #2f8ae8 60%, #1a5ab8); box-shadow: 0 0 6px #4ab8ff80; }
+  .seg:after { content: ''; position: absolute; left: 2px; right: 2px; top: 2px; height: 4px; border-radius: 2px; background: #ffffff50; }
+  #banner { position: absolute; left: 0; right: 0; top: 38%; text-align: center; pointer-events: none; }
+  #banner span { display: inline-block; padding: 10px 24px; border-radius: 18px; font-size: 30px; font-weight: 1000; color: #ffe9a8; background: #1b2644e0; box-shadow: 0 0 0 2px var(--gold), 0 0 0 4px var(--gold-d); text-shadow: 0 3px 0 #5a3e10; }
+  #banner.small span { font-size: 18px; }
+  #endBtn { position: absolute; left: 50%; top: 52%; transform: translateX(-50%); }
+  /* map */
+  .stages { display: flex; align-items: center; gap: 6px; width: min(360px, 92vw); margin: 10px 0 2px; }
+  .sdot { width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 1000; color: #fff; background: #ffffff20; box-shadow: 0 3px 0 #0006; flex: none; }
+  .sdot.done { background: #49b04a; } .sdot.cur { background: var(--blue); box-shadow: 0 0 0 2px var(--gold), 0 3px 0 #0006; }
+  .sline { flex: 1; height: 4px; border-radius: 2px; background: #ffffff20; } .sline.done { background: #49b04a; }
+  .fight { display: flex; gap: 12px; align-items: center; width: min(360px, 92vw); padding: 12px; margin-top: 10px; }
+  .fight.done { opacity: .55; } .fight.cur { box-shadow: 0 0 0 2px var(--gold-d), 0 0 18px #ffe68050, 0 4px 0 #00000050; }
+  .fight .pic { width: 58px; height: 58px; border-radius: 14px; flex: none; background: #ffffff18; display: flex; align-items: center; justify-content: center; font-size: 28px; }
+  .fight h3 { margin: 2px 0; font-size: 17px; } .fight p { margin: 0; font-size: 12.5px; color: #d9bd7d; font-weight: 800; }
+  .tag2 { display: inline-block; padding: 2px 8px; border-radius: 9px; font-size: 11px; font-weight: 1000; color: #fff; }
+  .fbtns { display: flex; gap: 8px; margin-top: 8px; } .fbtns .gbtn { padding: 9px 14px; font-size: 15px; }
+  .hint { margin-top: 6px; font-size: 12px; font-weight: 800; color: #3a2400; background: #ffe9a8; padding: 5px 8px; border-radius: 9px; }
+  .deckStrip { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; width: min(360px, 92vw); margin-top: 8px; }
+  .deckStrip .kc .nm { display: none; }
+  .deckBox { width: min(360px, 92vw); padding: 10px; margin-top: auto; }
+  .deckBox .top { display: flex; justify-content: space-between; align-items: center; font-weight: 1000; font-size: 14px; }
+  /* reward */
+  .opts { display: flex; gap: 9px; width: min(370px, 94vw); margin-top: 14px; }
+  .opt { flex: 1; padding: 10px 7px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: pointer; }
+  .opt.sel { box-shadow: 0 0 0 2px var(--gold-d), 0 0 20px #ffe680, 0 4px 0 #00000050; transform: translateY(-6px); }
+  .opt .kc { width: 78%; max-width: 86px; } .opt h4 { margin: 0; font-size: 14px; line-height: 1.1; } .opt p { margin: 0; font-size: 11.5px; color: #d9bd7d; font-weight: 800; line-height: 1.2; }
+  .relicBig { width: 64px; height: 64px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff3c0, #e8c25a 55%, #8a5a10); display: flex; align-items: center; justify-content: center; font-size: 30px; box-shadow: 0 0 0 2px var(--gold-d); }
+  .deckGrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px 10px; width: min(350px, 92vw); margin-top: 14px; }
+  .deckGrid .kc.out .cf { box-shadow: 0 0 0 3px var(--red), 0 4px 0 #00000055; }
+  .stat { display: flex; gap: 8px; margin-top: 12px; } .stat div { padding: 8px 12px; border-radius: 12px; background: #ffffff14; text-align: center; font-weight: 1000; font-size: 20px; } .stat small { display: block; font-size: 11px; color: #d9bd7d; }
+  .baseBar { display: flex; gap: 3px; width: 100%; margin-top: 6px; } .baseBar i { flex: 1; height: 12px; border-radius: 4px; background: #ffffff20; } .baseBar i.on { background: var(--blue); } .baseBar i.new { background: #9cc8ff; }
+  #loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: #fdf3d8; font-weight: 900; z-index: 50; }
+  #loading .barL { width: 60vw; max-width: 260px; height: 12px; border-radius: 6px; background: #ffffff20; overflow: hidden; } #loading .barL i { display: block; height: 100%; width: 0; background: var(--gold); }
+  .ver { position: absolute; bottom: calc(var(--bot, 0px) + 6px); right: 10px; }
 </style>
 </head>
 <body>
-<div class="hud" id="hud" hidden>
-  <button class="ib" id="btnPause" data-t-aria="kit.pause"><svg><use href="#i-pause"/></svg></button>
-  <span class="pill num" id="score">0</span>
-</div>
+<div id="world"></div>
+<div id="bars" hidden></div>
 
-<main id="home" class="screen" hidden>
-  <div class="bar">
-    <span></span>
+<div id="loading" class="bg"><div data-t="load">…</div><div class="barL"><i id="loadBar"></i></div></div>
+
+<main id="home" class="scr" style="background:linear-gradient(#1b2644e6,#121a3070 38%,#121a3060 60%,#121a30e0)" hidden>
+  <div class="bar" style="width:100%">
+    <span><a class="ib solid" id="btnHub" href="../" data-t-aria="hub" hidden><svg><use href="#i-back"/></svg></a></span>
     <span class="tools">
       <button class="ib solid upd" id="btnUpdate" data-t-aria="kit.update" hidden><svg><use href="#i-update"/></svg></button>
       <button class="ib solid" id="btnLang" data-t-aria="lang.title"><svg><use href="#i-globe"/></svg></button>
       <button class="ib solid" id="btnSet" data-t-aria="kit.settings"><svg><use href="#i-gear"/></svg></button>
     </span>
   </div>
-  <h1 data-t="app.name">Two Kingdoms</h1>
-  <button class="cta" id="btnPlay" data-t-aria="kit.play"><svg><use href="#i-play"/></svg></button>
-  <span class="pill num" id="best"><svg><use href="#i-star"/></svg><span id="bestN">0</span></span>
+  <h1 class="title" data-t="app.name">Two Kingdoms</h1>
+  <div class="sub" id="homeMeta"></div>
+  <div class="stack">
+    <button class="gbtn gold" id="btnCont" hidden data-t="menu.cont">Continue</button>
+    <button class="gbtn" id="btnNew" data-t="menu.new">New run</button>
+    <div class="row2" id="stakes"></div>
+  </div>
 </main>
+
+<main id="map" class="scr bg" hidden></main>
+
+<section id="battle" hidden>
+  <div id="hud2">
+    <div class="panel" id="btnPause2" role="button" data-t-aria="kit.pause"><i></i><i></i></div>
+    <div class="panel" id="score"><div class="fl"><b style="--c:#3a80f0"></b><span id="fl0">0</span></div><div class="mid"><small id="stageLbl"></small><span id="timer">1:30</span></div><div class="fl"><span id="fl1">0</span><b style="--c:#f04838"></b></div></div>
+    <div id="relicBar"></div>
+  </div>
+  <div id="banner" hidden><span></span></div>
+  <button class="gbtn gold" id="endBtn" hidden data-t="battle.go">Continue</button>
+  <div id="hand">
+    <div id="next"><div class="lbl" data-t="battle.next">Next</div><div id="nextCard"></div></div>
+    <div id="handRow"></div>
+    <div id="mana"><div class="mgem"><span id="manaN">5</span></div><div class="mbar" id="manaBar"></div></div>
+  </div>
+</section>
+
+<main id="reward" class="scr bg" hidden></main>
+<main id="deck" class="scr bg" hidden></main>
+<main id="end" class="scr bg" hidden></main>
 
 <section id="pause" class="screen tint" hidden>
   <div class="card" role="dialog" aria-modal="true">
     <button class="cta" id="btnResume" data-t-aria="kit.resume"><svg><use href="#i-play"/></svg></button>
     <div class="acts">
       <button class="ob" id="btnHome" data-t-aria="kit.home"><svg><use href="#i-home"/></svg></button>
-      <button class="ob" id="btnAgain" data-t-aria="kit.startOver"><svg><use href="#i-again"/></svg></button>
       <button class="ob" id="btnPauseSet" data-t-aria="kit.settings"><svg><use href="#i-gear"/></svg></button>
     </div>
   </div>
