@@ -32,7 +32,7 @@ try:
             if st == 'over': break
             pg.wait_for_timeout(250)
         pg.wait_for_timeout(1500); pg.screenshot(path=str(OUT / '6-fight-end.png'))
-        res = pg.evaluate("window.__k.S.winner"); print('winner', res)
+        res = pg.evaluate("[window.__k.S.winner, window.__k.S.over, Math.round(window.__k.S.t), window.__k.mode]"); print('winner/over/t/mode', res)
         pg.click('#endBtn'); pg.wait_for_timeout(800); pg.screenshot(path=str(OUT / '7-after.png'))
         mode = pg.evaluate("window.__k.mode"); print('mode after fight:', mode)
         if mode == 'reward':
