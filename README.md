@@ -5,7 +5,12 @@ A card battle on a 3D arena: build your deck run by run, no ads, works offline.
 ## Layout
 
 - `public/` — the game, served as it is (no build step):
-  - `client.js` — screens, input, drawing; `lang.js` and `lang/<code>.js` — the game's words in 13 languages;
+  - `core.js` — the battle rules without the browser (fixed step, seeded random, plain data); `ai.js` — the
+    computer opponent; `run.js` — the run (4 stages × 3 fights, rewards, deck of 8, relics, skips, the Foundation,
+    unlocks, stakes); `sim.js` — whole fights and runs with the AI on both sides (tests and balance);
+  - `view.js` — the 3D arena (three.js, KayKit models, toon shading); `client.js` + `index.html` — screens and input;
+  - `lang.js` and `lang/<code>.js` — the game's words in 13 languages; `hubnav.js` — "back" inside the games hub;
+  - `assets/` — KayKit CC0 models (characters stripped of unused clips by `tools/strip-glb.mjs`), `vendor/` — three.js;
   - `version.js`, `sw.js` — the version and the offline cache (`tools/release.mjs` writes both);
   - `kit/` — the shell from [game-kit](https://github.com/zxibizz/game-kit): screen and canvas, sound, saving,
     updates, languages, settings. **Not edited here**: change it in game-kit and run `tools/kit-sync.mjs`.
@@ -18,7 +23,11 @@ A card battle on a 3D arena: build your deck run by run, no ads, works offline.
 npm start                      # http://localhost:8080
 node --test test/*.test.js
 node tools/release.mjs --assets   # after adding or removing a file in public/
+pwpy e2e/play.py                  # a fight in Chromium: drag a card, play to the end, take a reward
 ```
+
+Debug URLs: `?fight` (straight into a fight), `?speed=6`, `?lang=ru`. Balance: `public/sim.js` (`playRun`, `fight`).
+Third-party assets: `CREDITS.md`.
 
 ## Release
 
