@@ -153,7 +153,7 @@ export async function createView(host, { onProgress } = {}) {
   }
 
   // ---------- one skinned mesh per character look ----------
-  const m4 = new THREE.Matrix4();
+  const m4 = new THREE.Matrix4(), skins = new Map();   // skins: the model's own material by card, before the team colours
   function mergedCharacter(card, team) {
     const src = SkeletonUtils.clone(gl[`chars/${CHAR[card]}.glb`].scene);
     for (const [file, slot] of HOLD[card] || []) { let bone = null; src.traverse(o => { if (o.isBone && o.name.replace(/[._]/g, '') === slot) bone = o; }); const w = gl[`skel/${file}.gltf`].scene.clone(true); w.traverse(o => { o.userData.held = true; }); bone.add(w); }
@@ -171,7 +171,7 @@ export async function createView(host, { onProgress } = {}) {
       g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
       geos.push(strip(g));
     }
-    const mesh = new THREE.SkinnedMesh(mergeGeometries(geos, false), toon(base.material, team)); mesh.name = 'body';
+    const mesh = new THREE.SkinnedMesh(mergeGeometries(geos, false), toon(base.material, team)); mesh.name = 'body'; skins.set(card, base.material);
     base.parent.add(mesh); mesh.position.copy(base.position); mesh.quaternion.copy(base.quaternion); mesh.scale.copy(base.scale);
     mesh.updateMatrixWorld(true); mesh.bind(skel, base.matrixWorld.clone());
     const drop = []; src.traverse(o => { if (o.isMesh && o !== mesh) drop.push(o); }); for (const o of drop) o.parent.remove(o);
@@ -179,8 +179,12 @@ export async function createView(host, { onProgress } = {}) {
     const ol = outlineOf(mesh, 0.035); ol.frustumCulled = false; mesh.parent.add(ol);
     return src;
   }
+  // the red side's figure is the blue one with the other colours: the same geometry (and outline), another texture
   const charTemplates = {};
-  for (const card of Object.keys(CHAR)) for (const team of ['blue', 'red']) charTemplates[card + ':' + team] = mergedCharacter(card, team);
+  for (const card of Object.keys(CHAR)) {
+    const blue = charTemplates[card + ':blue'] = mergedCharacter(card, 'blue'), red = charTemplates[card + ':red'] = SkeletonUtils.clone(blue);
+    red.traverse(o => { if (o.name === 'body') o.material = toon(skins.get(card), 'red'); });
+  }
   progress(0.7); tl('characters');
 
   // ---------- the arena ----------
@@ -355,7 +359,7 @@ export async function createView(host, { onProgress } = {}) {
     const m = list.pop() || (() => { const n = new THREE.Mesh(geo, mat.clone()); n.userData.key = key; n.userData.base = mat.opacity; arena.add(n); return n; })();
     m.visible = true; m.position.set(0, 0, 0); m.rotation.set(0, 0, 0); m.scale.setScalar(1); m.material.opacity = m.userData.base; return m;
   }
-  const addPiece = (m, o) => { if (pieces.length >= 40) { const old = pieces.shift(); freePiece(old); } pieces.push({ m, t: 0, ...o }); };
+  const addPiece = (m, o) => { if (pieces.length >= 20) { const old = pieces.shift(); freePiece(old); } pieces.push({ m, t: 0, ...o }); };
   const freePiece = (p) => { p.m.visible = false; piecePool.get(p.m.userData.key).push(p.m); };
   const P_PUFF = new Particles(puffGeo, new THREE.MeshToonMaterial({ color: '#e8e2d6', gradientMap: ramp }), 160);
   const P_DUST = new Particles(puffGeo, new THREE.MeshToonMaterial({ color: '#d8c8a8', gradientMap: ramp }), 160);
@@ -701,10 +705,11 @@ export async function createView(host, { onProgress } = {}) {
   progress(0.8); tl('arena');
   {
     const units = [], blds = [], shots = [];
-    for (const card of Object.keys(CHAR)) for (const t of [0, 1]) { const e = newUnitEntity(card, t); e.obj.visible = true; e.obj.position.set(0, 0, 0); e.acts.Idle.play(); units.push(e); }   // one of each: the rest are made per fight (prepare)
+    const shown = new Set();   // one figure of every model file and side is drawn here (its texture goes to the GPU); units are made per fight (prepare)
+    for (const card of Object.keys(CHAR)) { if (shown.has(CHAR[card])) continue; shown.add(CHAR[card]); for (const t of [0, 1]) { const e = newUnitEntity(card, t); e.obj.visible = true; e.obj.position.set(0, 0, 0); e.acts.Idle.play(); units.push(e); } }
     for (const card of Object.keys(BUILD)) for (const t of [0, 1]) blds.push(takeBuilding({ card, team: t, x: 0, z: 0, id: -1 }));
     for (const k in shotInst) { shotInst[k].count = 1; shotInst[k].setMatrixAt(0, new THREE.Matrix4()); } trailInst.count = 1; shotBlobInst.count = 1; for (const k in decalInst) { decalInst[k].count = 1; decalInst[k].setMatrixAt(0, new THREE.Matrix4()); } statusInst.count = 1; statusInst.setMatrixAt(0, new THREE.Matrix4());
-    for (const card of Object.keys(CARDS)) if (!CARDS[card].token) ghostFor(card).visible = true;
+    shown.clear(); for (const card of Object.keys(CARDS)) { if (CARDS[card].token || shown.has(CHAR[card])) continue; if (CHAR[card]) shown.add(CHAR[card]); ghostFor(card).visible = true; }   // the other ghosts are made when first dragged: same programs and textures
     puffs(0, 0, 0, 2, 0.1); puffs(0, 0, 0, 2, 0.1, dustMat); puffs(0, 0, 0, 2, 0.1, smokeMat); puffs(0, 0, 0, 2, 0.1, P_FIRE);
     for (const c of ['#fff6b0', '#bfe6ff', '#d6c0ff', '#ffd080']) sparks(0, 0, 0, c, 6);
     starfallFx(0, 0, 1); blessingFx(0, 0, 1); coldsnapFx(0, 0, 1, 0.1); blastFx(0, 0, 1); syncZones({ zones: [{ id: -1, kind: 'fire', x: 0, z: 0, r: 1, t: 1 }, { id: -2, kind: 'ice', x: 0, z: 0, r: 1, t: 1 }] }, 0); for (const c of ['#6fe0ff', '#ffffff', '#b8ff9a', '#fff27a', '#5dff7a', ICY, LIFE]) ringFx(0, 0, 1, c); ringFx(0, 0, 1, '#ff5340'); ringFx(0, 0, 1, PAL.blue); ringFx(0, 0, 1, PAL.red); ringFx(0, 0, 1, '#ffe680'); ringFx(0, 0, 1, '#7aff8a');
