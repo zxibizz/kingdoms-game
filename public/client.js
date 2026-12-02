@@ -72,7 +72,7 @@ function cardEl(c, { w = '', hidden = false, idx = -1, cost = true } = {}) {
   // level dots; at level 3 the third is the evolution's mark (I or II)
   const dots = lvl >= 3 ? `<b class="max"></b><b class="max"></b><span class="evo">${c.evo === 'b' ? 'II' : 'I'}</span>` : [1, 2, 3].map(i => `<b class="${i <= lvl ? 'on' : ''}"></b>`).join('');
   const marks = c.seal ? sealEl(c.seal) : '';
-  return `<div class="kc${hidden ? ' hid' : ''}" ${idx >= 0 ? `data-i="${idx}"` : ''} style="${w}"><div class="cf">${art}<div class="lv">${dots}</div>${cost ? `<div class="gem"><span>${cardCost(c)}</span></div>` : ''}${hidden ? '' : marks}</div><div class="nm">${t('card.' + c.id)}</div></div>`;
+  return `<div class="kc${hidden ? ' hid' : ''}" ${idx >= 0 ? `data-i="${idx}"` : ''} style="${w}"><div class="cf k-${k.kind}">${art}<div class="lv">${dots}</div>${cost ? `<div class="gem"><span>${cardCost(c)}</span></div>` : ''}${hidden ? '' : marks}</div><div class="nm">${t('card.' + c.id)}</div></div>`;
 }
 const cardKey = (c) => (c ? c.id + c.lvl + (c.evo || '') + (c.seal || '') : '');
 let handKey = '';
@@ -116,7 +116,7 @@ function drawBars() {
     if (!p.on) { p.d.style.display = ''; p.on = true; }
     if (p.w !== b.w) { p.w = b.w; p.d.style.width = b.w + 'px'; }
     const tw = b.n ? 1 : 0; if (p.tw !== tw) { p.tw = tw; p.d.className = 'hb' + (tw ? ' tw' : ''); }
-    if (p.team !== b.team) { p.team = b.team; p.i.style.background = b.team === 0 ? '#3a80f0' : '#f04838'; }
+    if (p.team !== b.team) { p.team = b.team; p.i.style.background = b.team === 0 ? 'linear-gradient(#8acbff, #3a86f2 55%, #2462c4)' : 'linear-gradient(#ff9a80, #f04838 55%, #c42e22)'; }
     const f = Math.round(b.f * 200) / 2; if (p.f !== f) { p.f = f; p.i.style.width = f + '%'; }
     p.d.style.transform = `translate(${(b.x - b.w / 2).toFixed(1)}px,${Math.max(top, b.y - 12).toFixed(1)}px)`;
   }
@@ -226,6 +226,9 @@ on('btnCont', () => { sfx.tap(); if (run.over) return showEnd(); if (run.reward)
 function stageDots() {
   return Array.from({ length: STAGES.length }, (_, i) => `<div class="sdot ${i < run.stage ? 'done' : i === run.stage ? 'cur' : ''}">${i < run.stage ? '✓' : i + 1}</div>` + (i < STAGES.length - 1 ? `<div class="sline ${i < run.stage ? 'done' : ''}"></div>` : '')).join('');
 }
+// the face of a foe on the map: a unit that says what the fight is about (else the dearest unit of its deck)
+const FACE = { border: 'archer', hills: 'knight', builder: 'catapult', archers: 'archer', flyers: 'cloudmage', draft: 'cloudmage', river: 'gang', wizards: 'battlemage', fog: 'brute', guard: 'shield', siege: 'catapult', baron: 'brute' };
+const foeFace = (f) => (portraits[FACE[f.name]] ? FACE[f.name] : f.deck.filter(id => portraits[id] && CARDS[id].kind === 'unit').sort((a, b) => CARDS[b].cost - CARDS[a].cost)[0]);
 const TAGC = { warmup: '#6aa84f', strong: '#e89a3a', boss: '#7d5ad8' };
 function showMap() {
   mode = 'map'; show('map');
@@ -236,7 +239,7 @@ function showMap() {
     let extra = '';
     if (cur) extra = `<div class="fbtns"><button class="gbtn" id="btnFight">${t('map.fight')}</button>${canSkip(run) ? `<button class="gbtn alt" id="btnSkip">${t('map.skip')}</button>` : ''}</div>${canSkip(run) ? `<div class="hint">${t('map.skipHint')}</div>` : ''}`;
     if (f.boss) extra += `<p style="margin-top:6px;color:#c8b0ff">${t('map.noSkip')}</p>`;
-    return `<div class="panel fight ${done ? 'done' : ''} ${cur ? 'cur' : ''}"><div class="pic">${portraits[f.deck.find(id => portraits[id])] ? `<img src="${portraits[f.deck.find(id => portraits[id])]}" style="width:100%;height:100%;object-fit:contain">` : ''}</div><div style="flex:1;min-width:0">
+    return `<div class="panel fight ${done ? 'done' : ''} ${cur ? 'cur' : ''}"><div class="pic">${foeFace(f) ? `<img src="${portraits[foeFace(f)]}" style="width:118%;height:118%;margin:-6% -9%;object-fit:contain">` : ''}</div><div style="flex:1;min-width:0">
       <span class="tag2" style="background:${TAGC[kind]}">${t('kind.' + kind)}</span> ${done ? `<span class="tag2" style="background:#49b04a">${t(skipped ? 'map.skipped' : 'map.done')}</span>` : ''}
       <h3>${t('foe.' + f.name)}</h3>${f.boss ? `<p>${t('rule.' + f.boss)}</p>` : ''}${extra}</div></div>`;
   }).join('');
@@ -274,7 +277,7 @@ function optEl(o, i) {
   if (o.type === 'card') { vis = cardEl({ id: o.id, lvl: 2 }); title = t('card.' + o.id); desc = `${t('cardd.' + o.id)}. ${t('reward.newIn')}`; }
   if (o.type === 'upgrade') { vis = '<div class="relicBig up">▲︎</div>'; title = t('reward.upTitle'); desc = t('reward.upDesc'); }
   if (o.type === 'seal') { vis = `<div class="relicBig" style="background:${SEAL[o.id][1]};color:#fff">${SEAL[o.id][0]}</div>`; title = t('seal.' + o.id); desc = t('seald.' + o.id); }
-  if (o.type === 'relic') { vis = '<div class="relicBig">✦</div>'; title = t('relic.' + o.id); desc = t('relicd.' + o.id); }
+  if (o.type === 'relic') { vis = '<div class="relicBig rel">✦</div>'; title = t('relic.' + o.id); desc = t('relicd.' + o.id); }
   const col = { card: '#3a80f0', upgrade: '#e89a3a', seal: '#2f9e8a', relic: '#7d5ad8' }[o.type];
   return `<div class="panel opt ${choice === i ? 'sel' : ''}" data-o="${i}"><span class="tag2" style="background:${col}">${kind}</span>${vis}<h4>${title}</h4><p>${desc}</p></div>`;
 }
