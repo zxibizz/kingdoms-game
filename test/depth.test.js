@@ -214,6 +214,9 @@ test('nobody ends up in the water: a trainee by the river, a servant reaped over
   const watch = (T) => () => { for (const u of T.units) { if (!u.air && !u.swims && Math.abs(u.z) < RIVER - 0.01 && !BRIDGES.some(br => Math.abs(u.x - br) <= BRIDGE_HALF + 0.31)) wet++; const p = last.get(u.id); if (p && Math.abs(u.x - p) > 0.5) jump++; last.set(u.id, u.x); } };
   run(S, 6, watch(S)); assert.ok(S.units.some(u => u.token)); assert.equal(wet, 0); assert.equal(jump, 0);
   const S2 = arena(), l = one(S2, 0, evo('lich', 'b'), 0, 2); l.sumT = 99; l.speed = 0; const c = one(S2, 1, 'cloudmage', 0, 0.2); c.hp = 1; c.speed = 0; last.clear(); run(S2, 4, watch(S2)); assert.equal(fx(S2, 'reap'), 1); assert.equal(wet, 0); assert.equal(jump, 0);
+  for (const x of [3.4, -1.9, 2.6]) for (const team of [0, 1]) { const T = arena({ relics: team ? [[], ['buildToRiver']] : [['buildToRiver'], []] }), [pb] = spawn(T, team, evo('barracks', 'a'), 0, x, team ? -0.95 : 0.95); pb.spT = 0.1; last.clear(); run(T, 1.5, watch(T)); assert.equal(T.units.filter(u => u.token).length, 2, 'a pair came out'); }
+  assert.equal(wet, 0, 'a pair of trainees by a bridge'); assert.equal(jump, 0);
+  const L = arena(), lo = one(L, 0, evo('lich', 'a'), 2.6, 0.1); lo.speed = 0; lo.dmg = 0; lo.sumT = 0.1; last.clear(); run(L, 1.5, watch(L)); assert.equal(L.units.filter(u => u.owner === lo.id).length, 2); assert.equal(wet, 0, 'an Overlord on a bridge'); assert.equal(jump, 0);
   const S3 = arena(), p = one(S3, 1, 'prowler', 0.5, -0.3); p.speed = 0; p.dmg = 0; p.deployT = 0; const g = one(S3, 0, 'knight', 0.5, 2); g.deployT = 0; last.clear(); run(S3, 6, watch(S3)); assert.equal(wet, 0); assert.equal(jump, 0);
 });
 test('Double Shot looses two arrows at a lone enemy too; Shadow is unseen by buildings; Cold Snap lasts longer with levels', () => {

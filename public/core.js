@@ -172,15 +172,19 @@ const tokens = (S, team) => S.units.reduce((n, u) => n + (u.team === team && u.t
 // summoned units: plain (no evolution, no seal), at the summoner's level, up to the side's cap
 function summon(S, team, id, lvl, x, z, n, owner = 0) {
   const out = [], c = CARDS[id];
-  if (!c.air && !c.swims && Math.abs(z) < RIVER + 0.2 && !onBridge(x)) z = (team === 0 ? 1 : -1) * (RIVER + 0.25);   // not in the water: on its own bank
-  for (let i = 0; i < n && tokens(S, team) < TOKEN_CAP; i++) out.push(...spawn(S, team, { id, lvl }, 0, Math.max(-W + 0.3, Math.min(W - 0.3, x + (i ? 0.45 : 0))), z, 1, { token: true, owner }));
+  for (let i = 0; i < n && tokens(S, team) < TOKEN_CAP; i++) {
+    const ux = Math.max(-W + 0.3, Math.min(W - 0.3, x + (i ? 0.45 : 0)));
+    // not in the water: off a bridge's deck a ground unit comes out on its own bank
+    const uz = !c.air && !c.swims && Math.abs(z) < RIVER + 0.2 && !onBridge(ux, -0.15) ? (team === 0 ? 1 : -1) * (RIVER + 0.25) : z;
+    out.push(...spawn(S, team, { id, lvl }, 0, ux, uz, 1, { token: true, owner }));
+  }
   return out;
 }
 function castSpell(S, team, k, ek, seal, x, z, m) {
   const id = k.id, c = CARDS[id];
   S.fx.push({ t: S.t, kind: id, x, z, team, r: c.radius, life: id === 'coldsnap' ? c.freeze * m : 0 });
   if (id === 'blessing') {
-    for (const u of S.units) if (u.team === team && !(u.down > 0) && Math.hypot(u.x - x, u.z - z) <= c.radius + u.r) {
+    for (const u of S.units) if (u.team === team && alive(u) && Math.hypot(u.x - x, u.z - z) <= c.radius + u.r) {
       u.hp = Math.min(u.maxHp, u.hp + c.heal * m);
       if (ek === 'blessing:a') u.blocks = Math.max(u.blocks, 1);          // Aegis
       if (ek === 'blessing:b') u.haste = Math.max(u.haste, 5);            // Uplift
