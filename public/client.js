@@ -12,7 +12,7 @@ import { addIcons } from './kit/icons.js';
 import { $, on, langSheet, settingsSheet, anySheetOpen, versionLabel } from './kit/ui.js';
 import { CARDS, newFight, play, step, STEP, FIGHT_TIME, OVERTIME, ENERGY_MAX, costOf, cardCost, zoneOk } from './core.js';
 import { newBrain, think } from './ai.js';
-import { STAGES, KINDS, newMeta, newRun, migrateRun, fightConfig, afterFight, take, skip, canSkip, canUpgrade, sealFits, current, finishWon, MAX_RELICS, BASE_MAX, POOL } from './run.js';
+import { STAGES, KINDS, newMeta, newRun, migrateRun, fightConfig, afterFight, take, skip, canSkip, canUpgrade, newLevel, sealFits, current, finishWon, MAX_RELICS, BASE_MAX, POOL } from './run.js';
 import { createView } from './view.js';
 
 addIcons();
@@ -270,7 +270,7 @@ function cardSheet(c) {
 let choice = -1;
 function optEl(o, i) {
   let vis = '', title = '', desc = '', kind = t('reward.' + o.type);
-  if (o.type === 'card') { vis = cardEl({ id: o.id, lvl: 1 }); title = t('card.' + o.id); desc = `${t('cardd.' + o.id)}. ${t('reward.newIn')}`; }
+  if (o.type === 'card') { vis = cardEl({ id: o.id, lvl: 2 }); title = t('card.' + o.id); desc = `${t('cardd.' + o.id)}. ${t('reward.newIn')}`; }
   if (o.type === 'upgrade') { vis = '<div class="relicBig up">▲︎</div>'; title = t('reward.upTitle'); desc = t('reward.upDesc'); }
   if (o.type === 'seal') { vis = `<div class="relicBig" style="background:${SEAL[o.id][1]};color:#fff">${SEAL[o.id][0]}</div>`; title = t('seal.' + o.id); desc = t('seald.' + o.id); }
   if (o.type === 'relic') { vis = '<div class="relicBig">✦</div>'; title = t('relic.' + o.id); desc = t('relicd.' + o.id); }
@@ -306,7 +306,7 @@ function showDeck(o) {
   const draw = () => {
     const c = run.deck[pick];
     const go = pick < 0 ? t('reward.take') : o.type === 'card' ? t('deck.replace', t('card.' + c.id)) : o.type === 'upgrade' ? `${t('card.' + c.id)}: ${t('reward.lvl', c.lvl, c.lvl + 1)}` : `${t('seal.' + o.id)} → ${t('card.' + c.id)}`;
-    const note = pick < 0 ? '' : o.type === 'card' ? [c.lvl > 1 ? t('deck.keepLvl', Math.min(2, c.lvl)) : '', c.seal ? t('deck.loseSeal') : '', c.lvl >= 3 ? t('deck.loseEvo') : ''].filter(Boolean).join(' ') : o.type === 'seal' && c.seal ? t('deck.swapSeal', t('seal.' + c.seal)) : '';
+    const note = pick < 0 ? '' : o.type === 'card' ? [t('deck.keepLvl', newLevel(c)), c.seal ? t('deck.loseSeal') : '', c.lvl >= 3 ? t('deck.loseEvo') : ''].filter(Boolean).join(' ') : o.type === 'seal' && c.seal ? t('deck.swapSeal', t('seal.' + c.seal)) : '';
     $('deck').innerHTML = `<h1 class="title" style="margin-top:2vh;font-size:28px">${t(o.type === 'card' ? 'deck.title' : o.type === 'upgrade' ? 'pick.upgrade' : 'pick.seal')}</h1>${o.type === 'card' ? `<div class="sub">${t('deck.always8')}</div>` : ''}
       <div class="panel" style="display:flex;gap:12px;align-items:center;padding:10px 14px;margin-top:12px;width:min(350px,92vw)">${head}</div>
       <div class="deckGrid">${run.deck.map((d, i) => cardEl(d).replace('class="kc', `class="kc${pick === i ? (o.type === 'card' ? ' out' : ' in2') : ''}${fits(d) ? '' : ' off'}" data-r="${i}`)).join('')}</div>

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newMeta, newRun, fightConfig, afterFight, take, skip, canSkip, offer, migrateRun, sealFits, canUpgrade, STAGES, MAX_RELICS, BASE_MAX, POOL } from '../public/run.js';
+import { newMeta, newRun, fightConfig, afterFight, take, skip, canSkip, offer, migrateRun, sealFits, canUpgrade, newLevel, STAGES, MAX_RELICS, BASE_MAX, POOL } from '../public/run.js';
 import { CARDS, START_DECK, RELICS } from '../public/core.js';
-import { newFight, run as runFor } from '../public/core.js';
+import { newFight, spawn, run as runFor } from '../public/core.js';
 import { newBrain, think } from '../public/ai.js';
 import { playRun } from '../public/sim.js';
 import { STEP, step } from '../public/core.js';
@@ -33,11 +33,16 @@ test('upgrade: the player picks the card; level 3 takes the chosen evolution', (
   for (const c of r.deck) c.lvl = 3; assert.ok(offer(r, m, seq([0.5])).every(o => o.type !== 'upgrade'), 'nothing left to upgrade'); assert.equal(new Set(offer(r, m, seq([0.5, 0.9, 0.9, 0.1])).filter(o => o.type === 'seal').map(o => o.id)).size, 2, 'two different seals instead');
 });
 
-test('a new card keeps the level (2 at most) and loses the seal; declining keeps the deck', () => {
+test('a new card comes a level above the replaced one (2 at most) without its seal; declining keeps the deck', () => {
   const m = newMeta(), r = newRun(m, 5), card = { type: 'card', id: 'lich' };
   r.deck[0] = { id: 'knight', lvl: 3, evo: 'b', seal: 'echo' }; take(r, card, 0); assert.deepEqual(r.deck[0], { id: 'lich', lvl: 2 });
-  take(r, { type: 'card', id: 'sieger' }, 1); assert.deepEqual(r.deck[1], { id: 'sieger', lvl: 1 });
+  take(r, { type: 'card', id: 'sieger' }, 1); assert.deepEqual(r.deck[1], { id: 'sieger', lvl: 2 }); r.deck[3].lvl = 2; take(r, { type: 'card', id: 'mender' }, 3); assert.equal(r.deck[3].lvl, 2);
   const before = JSON.stringify(r.deck); take(r, { type: 'card', id: 'prowler' }, -1); assert.equal(JSON.stringify(r.deck), before); assert.equal(r.deck.length, 8);
+});
+
+test('an opponent can be scaled as a whole (power)', () => {
+  const S = newFight({ seed: 1, power: [1, 0.9] }); assert.equal(spawn(S, 1, 'knight', 1, 0, -3)[0].maxHp, CARDS.knight.hp * 0.9); assert.equal(spawn(S, 0, 'knight', 1, 0, 3)[0].maxHp, CARDS.knight.hp);
+  const m = newMeta(), r = newRun(m, 1); r.stage = 1; r.node = 2; assert.equal(fightConfig(r, m).power[1], 0.95); assert.equal(newLevel({ lvl: 1 }), 2); assert.equal(newLevel({ lvl: 3 }), 2);
 });
 
 test('seal: goes on a card it fits, one per card', () => {

@@ -62,7 +62,7 @@ test('Besieger walks past units to the tower', () => {
   run(S, 20); assert.equal(e.hp, e.maxHp); assert.ok(t.hp < hp); void s;
 });
 test('Mender heals allies around her', () => {
-  const S = arena(); one(S, 0, 'mender', 0, 3).speed = 0; const k = one(S, 0, 'knight', 0.5, 3); k.speed = 0; k.hp = 100; run(S, 3); assert.ok(k.hp >= 100 + 55); assert.ok(fx(S, 'heal') >= 1);
+  const S = arena(); one(S, 0, 'mender', 0, 3).speed = 0; const k = one(S, 0, 'knight', 0.5, 3); k.speed = 0; k.hp = 100; run(S, 3); assert.ok(k.hp >= 100 + 70); assert.ok(fx(S, 'heal') >= 1);
 });
 test('Lich raises bone servants, up to four; the side\'s cap holds', () => {
   const S = arena(), l = one(S, 0, 'lich', 0, 5); l.speed = 0; let most = 0; run(S, 40, () => { for (const u of S.units) if (u.owner === l.id) u.speed = 0; most = Math.max(most, S.units.filter(u => u.owner === l.id).length); });
@@ -73,7 +73,7 @@ test('Revenant falls, rises once with the same id, then dies', () => {
   const S = arena(), r = one(S, 0, 'revenant', 0, 3), id = r.id; r.deployT = 0; r.speed = 0; r.dmg = 0;
   spawn(S, 1, 'starfall', 3, 0, 3); spawn(S, 1, 'starfall', 3, 0, 3); assert.ok(r.down > 0); assert.equal(fx(S, 'fall'), 1); assert.equal(fx(S, 'death'), 0);
   spawn(S, 1, 'starfall', 3, 0, 3); assert.ok(r.down > 0, 'cannot be hit while down');
-  run(S, DOWN_TIME + 0.1); assert.equal(S.units.find(u => u.id === id), r); assert.ok(Math.abs(r.hp - r.maxHp * 0.6) < 1); assert.equal(fx(S, 'rise'), 1);
+  run(S, DOWN_TIME + 0.1); assert.equal(S.units.find(u => u.id === id), r); assert.ok(Math.abs(r.hp - r.maxHp * 0.5) < 1); assert.equal(fx(S, 'rise'), 1);
   spawn(S, 1, 'starfall', 3, 0, 3); spawn(S, 1, 'starfall', 3, 0, 3); step(S); assert.equal(S.units.length, 0); assert.equal(fx(S, 'death'), 1);
 });
 test('Marksman outranges a tower', () => {
@@ -83,7 +83,7 @@ test('Prowler crosses the river anywhere', () => {
   const S = arena(), p = one(S, 0, 'prowler', 0, 1.5); let wet = 0; run(S, 4, () => { if (Math.abs(p.z) < RIVER - 0.1 && !BRIDGES.some(b => Math.abs(p.x - b) <= BRIDGE_HALF)) wet++; }); assert.ok(wet > 0); assert.ok(p.z < -RIVER);
 });
 test('Barracks sends out trainees and never shoots', () => {
-  const S = arena(); spawn(S, 0, 'barracks', 1, 0, 4); dummy(S, 0, 2.5); run(S, 11); const t = S.units.filter(u => u.token && u.team === 0); assert.equal(t.length, 2); assert.ok(t.every(u => u.card === 'gang')); assert.equal(S.shots.length, 0);
+  const S = arena(); spawn(S, 0, 'barracks', 1, 0, 4); dummy(S, 0, 2.5); run(S, 7); const t = S.units.filter(u => u.token && u.team === 0); assert.equal(t.length, 2); assert.ok(t.every(u => u.card === 'gang')); assert.equal(S.shots.length, 0);
 });
 test('Cold Snap freezes units, buildings and towers', () => {
   const S = newFight({ seed: 7 }), t = tw(S, 1, 'side', 1), k = one(S, 0, 'knight', t.x + 1.7, t.z + 0.6); k.deployT = 0; k.speed = 0; k.dmg = 0; const e = dummy(S, t.x + 0.5, t.z + 1);   // out of the other tower's reach
@@ -157,8 +157,8 @@ test('watchtower: Two Arrows; Garrison walks out when it goes', () => {
   const S2 = arena(); spawn(S2, 0, evo('watchtower', 'b'), 0, 0, 5); run(S2, 36); const g = S2.units.filter(u => u.team === 0); assert.equal(g.length, 2); assert.ok(g.every(u => u.card === 'archer' && u.token));
 });
 test('barracks: In Pairs; Swordsmen\'s Yard', () => {
-  const S = arena(); spawn(S, 0, evo('barracks', 'a'), 0, 0, 4); dummy(S, 0, 2.5); run(S, 5.5); assert.equal(S.units.filter(u => u.token && u.team === 0).length, 2);
-  const S2 = arena(); spawn(S2, 0, evo('barracks', 'b'), 0, 0, 4); dummy(S2, 0, 2.5); run(S2, 5.5); const t = S2.units.filter(u => u.token && u.team === 0); assert.equal(t.length, 1); assert.equal(t[0].card, 'knight');
+  const S = arena(); spawn(S, 0, evo('barracks', 'a'), 0, 0, 4); dummy(S, 0, 2.5); run(S, 2.5); assert.equal(S.units.filter(u => u.token && u.team === 0).length, 2);
+  const S2 = arena(); spawn(S2, 0, evo('barracks', 'b'), 0, 0, 4); dummy(S2, 0, 2.5); run(S2, 2.5); const t = S2.units.filter(u => u.token && u.team === 0); assert.equal(t.length, 1); assert.equal(t[0].card, 'knight');
 });
 test('starfall: Daze stuns; Burning Sky leaves fire', () => {
   const S = arena(), e = dummy(S, 0, 3); spawn(S, 0, evo('starfall', 'a'), 0, 0, 3); assert.ok(e.stun >= 1);

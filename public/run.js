@@ -13,7 +13,7 @@ export const STAGES = [
   { fights: [
     { name: 'archers', deck: ['archer', 'archer', 'battlemage', 'knight', 'gang', 'starfall', 'watchtower', 'brute'], lvl: 1, skill: 0.45, hp: 0.9 },
     { name: 'flyers', deck: ['cloudmage', 'cloudmage', 'archer', 'knight', 'brute', 'starfall', 'gang', 'battlemage'], lvl: 1, skill: 0.5, hp: 0.95 },
-    { name: 'draft', boss: 'draft', deck: ['cloudmage', 'cloudmage', 'brute', 'archer', 'battlemage', 'starfall', 'knight', 'gang'], lvl: 2, skill: 0.55, hp: 0.95 },
+    { name: 'draft', boss: 'draft', deck: ['cloudmage', 'cloudmage', 'brute', 'archer', 'battlemage', 'starfall', 'knight', 'gang'], lvl: 2, skill: 0.55, hp: 0.95, power: 0.95 },
   ] },
   { fights: [
     { name: 'river', deck: ['gang', 'gang', 'knight', 'brute', 'archer', 'starfall', 'cloudmage', 'battlemage'], lvl: 2, skill: 0.55, hp: 1.0 },
@@ -56,6 +56,7 @@ export function fightConfig(run, meta) {
     relics: [run.relics.slice(), []],
     towerHp: [baseTowerHp(meta), f.hp * (1 + 0.1 * stake)],
     regen: [1, 1 + 0.05 * stake],
+    power: [1, f.power || 1],
     boss: f.boss || null, skipBonus: !!(f.boss && run.bossBonus),
     startEnergy: [5 + baseEnergy(meta), 5],
     skill: Math.min(0.95, f.skill + 0.05 * stake),
@@ -77,6 +78,9 @@ export function afterFight(run, meta, won, rand = Math.random) {
 }
 
 export const canUpgrade = (card) => card.lvl < 3;
+// a new card comes one level above the card it replaces, level 2 at most (so taking it is growth too, like an
+// upgrade); the old card's evolution and seal go with the old card
+export const newLevel = (card) => Math.min(2, card.lvl + 1);
 export const sealFits = (seal, card) => sealOk(seal, card.id) && card.seal !== seal;
 export function offer(run, meta, rand = Math.random) {
   const inDeck = new Set(run.deck.map(c => c.id)), pickOne = (a) => a[Math.floor(rand() * a.length)];
@@ -94,7 +98,7 @@ export function offer(run, meta, rand = Math.random) {
 export function take(run, choice, index = -1, evo = 'a') {
   if (!choice) return advance(run);
   const card = run.deck[index];
-  if (choice.type === 'card') { if (index >= 0) { if (!card) return false; run.deck[index] = { id: choice.id, lvl: Math.min(2, card.lvl) }; } }   // the newcomer keeps the level (not the evolution, not the seal)
+  if (choice.type === 'card') { if (index >= 0) { if (!card) return false; run.deck[index] = { id: choice.id, lvl: newLevel(card) }; } }
   else if (choice.type === 'upgrade') { if (!card || !canUpgrade(card)) return false; card.lvl++; if (card.lvl === 3) card.evo = evo === 'b' ? 'b' : 'a'; }
   else if (choice.type === 'seal') { if (!card || !sealFits(choice.id, card)) return false; card.seal = choice.id; }
   else if (choice.type === 'relic') { if (run.relics.length < MAX_RELICS) run.relics.push(choice.id); }

@@ -25,7 +25,7 @@ export const CARDS = {
   shield:     { kind: 'unit', cost: 4, hp: 1300, dmg: 50, rate: 1.2, range: 0.55, speed: 0.9, r: 0.3 },
   axe:        { kind: 'unit', cost: 4, hp: 480, dmg: 110, rate: 1.6, range: 4.0, speed: 1.05, r: 0.27, splash: 0.5 },
   sieger:     { kind: 'unit', cost: 5, hp: 2100, dmg: 170, rate: 1.8, range: 0.62, speed: 0.8, r: 0.38, onlyStruct: true },
-  mender:     { kind: 'unit', cost: 3, hp: 340, dmg: 35, rate: 1.4, range: 3.6, speed: 1.05, r: 0.26, hitsAir: true, heal: 55, healEvery: 2, healR: 2 },
+  mender:     { kind: 'unit', cost: 3, hp: 380, dmg: 35, rate: 1.4, range: 3.6, speed: 1.05, r: 0.26, hitsAir: true, heal: 70, healEvery: 2, healR: 2 },
   lich:       { kind: 'unit', cost: 5, hp: 520, dmg: 75, rate: 1.5, range: 4.4, speed: 0.95, r: 0.28, hitsAir: true, summonEvery: 6 },
   revenant:   { kind: 'unit', cost: 3, hp: 560, dmg: 70, rate: 1.2, range: 0.55, speed: 1.1, r: 0.27, revives: 1 },
   marksman:   { kind: 'unit', cost: 4, hp: 250, dmg: 190, rate: 2.4, range: 5.6, speed: 1.0, r: 0.25, hitsAir: true },
@@ -33,7 +33,7 @@ export const CARDS = {
   servant:    { kind: 'unit', cost: 0, hp: 110, dmg: 40, rate: 1.0, range: 0.45, speed: 1.4, r: 0.2, token: true },
   catapult:   { kind: 'building', cost: 4, hp: 900, life: 30, dmg: 120, rate: 2.6, range: 6.5, minRange: 1.4, splash: 0.9, r: 0.45 },
   watchtower: { kind: 'building', cost: 4, hp: 1000, life: 35, dmg: 55, rate: 0.8, range: 5.5, hitsAir: true, r: 0.45 },
-  barracks:   { kind: 'building', cost: 5, hp: 1100, life: 30, r: 0.5, spawnEvery: 5 },
+  barracks:   { kind: 'building', cost: 4, hp: 1300, life: 30, r: 0.5, spawnEvery: 4 },
   starfall:   { kind: 'spell', cost: 4, radius: 1.6, dmg: 280, towerShare: 0.35 },
   blessing:   { kind: 'spell', cost: 3, radius: 1.8, heal: 300 },
   coldsnap:   { kind: 'spell', cost: 4, radius: 1.7, freeze: 3 },
@@ -69,7 +69,8 @@ export function rng(seed) {
 }
 
 // ---------- setup ----------
-// opts: { seed, decks: [ [card], [card] ], relics: [[...], []], towerHp: [mult, mult], regen: [mult, mult],
+// opts: { seed, decks: [ [card], [card] ], relics: [[...], []], towerHp: [mult, mult], regen: [mult, mult], power: [mult, mult]
+//         (health and damage of everything a side puts on the field),
 //         boss: null | 'builder' | 'draft' | 'fog' | 'baron', skipBonus: bool, castleHp: [mult, mult] }
 export function newFight(opts = {}) {
   const r = rng(opts.seed ?? 1);
@@ -79,7 +80,7 @@ export function newFight(opts = {}) {
   const S = {
     t: 0, over: false, overtime: false, winner: -1, seq: 1, rnd: r,
     boss: opts.boss || null, relics: opts.relics || [[], []],
-    energy: (opts.startEnergy || [5, 5]).slice(), regen: (opts.regen || [1, 1]).slice(), played: [0, 0],
+    energy: (opts.startEnergy || [5, 5]).slice(), regen: (opts.regen || [1, 1]).slice(), power: (opts.power || [1, 1]).slice(), played: [0, 0],
     decks, hand: decks.map(d => d.slice(0, HAND)), queue: decks.map(d => d.slice(HAND)),
     towers: [], units: [], builds: [], shots: [], zones: [], fx: [], flags: [0, 0], log: [],
     bossTimer: 35,
@@ -140,12 +141,12 @@ export function play(S, team, i, x, z) {
 // Puts a card's units, building or spell on the field. `count` forces the number of units (tokens: one at a time);
 // `extra` marks a summoned unit: { token: true, owner: id of the summoner }.
 export function spawn(S, team, card, lvl, x, z, count = 0, extra = null) {
-  const k = asCard(card, lvl), id = k.id, c = CARDS[id], m = levelScale(k.lvl), token = !!(extra && extra.token);
+  const k = asCard(card, lvl), id = k.id, c = CARDS[id], m = levelScale(k.lvl) * S.power[team], token = !!(extra && extra.token);
   const evo = k.lvl >= 3 && !token ? (k.evo || 'a') : '', ek = evo ? id + ':' + evo : '', seal = token ? '' : (k.seal || '');
-  if (c.kind === 'spell') return castSpell(S, team, k, ek, seal, x, z);
+  if (c.kind === 'spell') return castSpell(S, team, k, ek, seal, x, z, m);
   const blocks = seal === 'armor' ? 2 : 0;
   if (c.kind === 'building') {
-    const b = { id: S.seq++, team, card: id, lvl: k.lvl, ek, seal, x, z, hp: c.hp * m, maxHp: c.hp * m, r: c.r, life: c.life, age: 0, range: c.range || 0, minRange: c.minRange || 0, dmg: (c.dmg || 0) * m, rate: c.rate || 0, cd: 1.0, splash: c.splash || 0, hitsAir: !!c.hitsAir, structure: true, stun: 0, frozen: 0, blocks, spT: c.spawnEvery || 0 };
+    const b = { id: S.seq++, team, card: id, lvl: k.lvl, ek, seal, x, z, hp: c.hp * m, maxHp: c.hp * m, r: c.r, life: c.life, age: 0, range: c.range || 0, minRange: c.minRange || 0, dmg: (c.dmg || 0) * m, rate: c.rate || 0, cd: 1.0, splash: c.splash || 0, hitsAir: !!c.hitsAir, structure: true, stun: 0, frozen: 0, blocks, spT: c.spawnEvery ? 2 : 0 };   // the first trainee is out soon
     S.builds.push(b); S.fx.push({ t: S.t, kind: 'deploy', x, z, team }); return [b];
   }
   const base = count || (c.count || 1) + (ek === 'gang:a' ? 1 : 0), n = !count && seal === 'twin' ? base * 2 : base, out = [];
@@ -174,8 +175,8 @@ function summon(S, team, id, lvl, x, z, n, owner = 0) {
   for (let i = 0; i < n && tokens(S, team) < TOKEN_CAP; i++) out.push(...spawn(S, team, { id, lvl }, 0, Math.max(-W + 0.3, Math.min(W - 0.3, x + (i ? 0.45 : 0))), z, 1, { token: true, owner }));
   return out;
 }
-function castSpell(S, team, k, ek, seal, x, z) {
-  const id = k.id, c = CARDS[id], m = levelScale(k.lvl);
+function castSpell(S, team, k, ek, seal, x, z, m) {
+  const id = k.id, c = CARDS[id];
   S.fx.push({ t: S.t, kind: id, x, z, team, r: c.radius });
   if (id === 'blessing') {
     for (const u of S.units) if (u.team === team && !(u.down > 0) && Math.hypot(u.x - x, u.z - z) <= c.radius + u.r) {
@@ -198,7 +199,7 @@ function castSpell(S, team, k, ek, seal, x, z) {
     if (!e.structure) {
       if (ek === 'starfall:a') e.stun = Math.max(e.stun, 1);              // Daze
       if (S.relics[team].includes('slowSpells')) e.slow = Math.max(e.slow, 2);
-      if (seal === 'rime') e.slow = Math.max(e.slow, 1.5);
+      if (seal === 'rime') e.slow = Math.max(e.slow, 2);
     }
   }
   if (ek === 'starfall:b') S.zones.push({ id: S.seq++, kind: 'fire', team, x, z, r: c.radius * 0.8, t: 4, acc: 0, dps: 45 * m });   // Burning Sky
@@ -226,7 +227,7 @@ function hurt(S, e, amount, byTeam, src = null, dot = false) {
   const dealt = Math.min(amount, e.hp);
   e.hp -= amount;
   if (e.kind) e.awake = true;                                     // a hit castle wakes up
-  if (src && src.seal === 'leech' && alive(src) && src.hp < src.maxHp) { src.hp = Math.min(src.maxHp, src.hp + dealt * 0.3); S.fx.push({ t: S.t, kind: 'leech', x: src.x, z: src.z }); }
+  if (src && src.seal === 'leech' && alive(src) && src.hp < src.maxHp) { src.hp = Math.min(src.maxHp, src.hp + dealt * 0.4); S.fx.push({ t: S.t, kind: 'leech', x: src.x, z: src.z }); }
   if (e.hp > 0) return;
   e.hp = 0;
   if (e.kind) towerDown(S, e, byTeam);
@@ -237,7 +238,7 @@ function hurt(S, e, amount, byTeam, src = null, dot = false) {
 // happens); the Last Stand relic; an enemy lich's Reaping; the Looters' mana.
 function unitDown(S, e, src) {
   const m = levelScale(e.lvl);
-  if (e.seal === 'blast') explode(S, e.team, e.x, e.z, 1.3, 180 * m);
+  if (e.seal === 'blast') explode(S, e.team, e.x, e.z, 1.3, 240 * m);
   if (e.ek === 'revenant:b') explode(S, e.team, e.x, e.z, 1.3, 160 * m);             // Last Word
   if (e.revives > 0) { e.revives--; e.hp = 1; e.down = DOWN_TIME; e.stun = e.slow = e.frozen = 0; e.burn = e.kb = e.shard = null; e.target = 0; e.state = 'down'; S.fx.push({ t: S.t, kind: 'fall', x: e.x, z: e.z, team: e.team }); return; }
   S.fx.push({ t: S.t, kind: 'death', x: e.x, z: e.z, team: e.team, card: e.card });
@@ -251,8 +252,8 @@ export const DOWN_TIME = 2.4;                                    // a revenant l
 // A building goes: killed (then Powder goes off) or its time ran out; the Garrison walks out either way.
 function buildGone(S, b, killed) {
   S.fx.push({ t: S.t, kind: 'wreck', x: b.x, z: b.z, team: b.team });
-  if (killed && b.seal === 'blast') explode(S, b.team, b.x, b.z, 1.5, 220 * levelScale(b.lvl));
-  if (b.ek === 'watchtower:b') summon(S, b.team, 'archer', b.lvl, b.x - 0.25, b.z, 2);
+  if (killed && b.seal === 'blast') explode(S, b.team, b.x, b.z, 1.5, 320 * levelScale(b.lvl));
+  if (b.ek === 'watchtower:b') summon(S, b.team, 'archer', b.lvl - 1, b.x - 0.25, b.z, 2);   // a level below the tower
 }
 function explode(S, team, x, z, r, dmg) {
   S.fx.push({ t: S.t, kind: 'blast', x, z, r });
@@ -353,7 +354,7 @@ export function step(S, dt = STEP) {
   // units
   for (const u of S.units) {
     if (u.hp <= 0) continue;
-    if (u.down > 0) { u.down -= dt; if (u.down <= 0) { u.down = 0; u.hp = u.maxHp * 0.6; u.state = 'idle'; u.cd = 0.5; S.fx.push({ t: S.t, kind: 'rise', x: u.x, z: u.z, team: u.team }); } continue; }
+    if (u.down > 0) { u.down -= dt; if (u.down <= 0) { u.down = 0; u.hp = u.maxHp * 0.5; u.state = 'idle'; u.cd = 0.5; S.fx.push({ t: S.t, kind: 'rise', x: u.x, z: u.z, team: u.team }); } continue; }
     if (u.deployT > 0) { u.deployT -= dt; continue; }
     status(S, u, dt);
     if (!alive(u)) continue;
@@ -386,7 +387,7 @@ export function step(S, dt = STEP) {
     if (!awake(S, b, dt)) continue;
     if (b.spT > 0 && (b.spT -= dt) <= 0) {   // the barracks: a trainee (In Pairs: two; Swordsmen's Yard: a swordsman)
       const sw = b.ek === 'barracks:b', two = b.ek === 'barracks:a', sz = b.team === 0 ? -1 : 1;
-      b.spT = sw ? 9 : two ? 7 : CARDS[b.card].spawnEvery; b.atkT = S.t;
+      b.spT = sw ? 8 : two ? 6 : CARDS[b.card].spawnEvery; b.atkT = S.t;
       summon(S, b.team, sw ? 'knight' : 'gang', b.lvl, b.x - (two ? 0.22 : 0), b.z + sz * (b.r + 0.35), two ? 2 : 1, b.id);
     }
     if (!b.dmg) continue;
@@ -466,7 +467,7 @@ function nearestFoe(S, a, range, minRange, not = null) {
 }
 // One blow or shot of a unit, building or tower at e. Evolutions and seals that change a hit act here and in land().
 function attack(S, a, e, offset = 0) {
-  const ek = a.ek || '', slow = Math.max(a.seal === 'rime' ? 1.5 : 0, ek === 'cloudmage:b' ? 2 : 0);   // Rime; Downpour
+  const ek = a.ek || '', slow = Math.max(a.seal === 'rime' ? 2 : 0, ek === 'cloudmage:b' ? 2 : 0);   // Rime; Downpour
   if (!((a.range || 0) > 1.2)) {
     let dmg = a.dmg;
     if (ek === 'prowler:b' && !a.seen.includes(e.id)) { a.seen.push(e.id); dmg *= 3; S.fx.push({ t: S.t, kind: 'crit', x: e.x, z: e.z }); }   // Backstab

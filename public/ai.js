@@ -19,7 +19,7 @@ function cluster(list) {
   for (const a of list) { const n = list.filter(b => Math.hypot(a.x - b.x, a.z - b.z) < 1.4).length; if (n > bn) { bn = n; best = a; } }
   return best ? { x: best.x, z: best.z, n: bn } : null;
 }
-function hand(S, team) { return S.hand[team].map((c, i) => ({ i, id: c.id, c: CARDS[c.id], cost: costOf(S, team, c) })); }
+function hand(S, team) { return S.hand[team].map((c, i) => ({ i, id: c.id, seal: c.seal, c: CARDS[c.id], cost: costOf(S, team, c) })); }
 const hurts = (h) => h.id === 'starfall';                     // a spell that deals damage
 
 export function think(S, B, dt) {
@@ -29,9 +29,24 @@ export function think(S, B, dt) {
   const team = B.team, e = S.energy[team], H = hand(S, team).filter(h => h.cost <= e + 1e-9);
   // a weaker opponent sometimes just throws a card somewhere
   if (H.length && e >= 6 && B.r() > 0.35 + B.skill * 0.75) { const h = H[Math.floor(B.r() * H.length)]; if (h.c.kind !== 'spell') return place(S, team, h.i, (B.r() < 0.5 ? -1 : 1) * 2.6, side(team) * (2 + B.r() * 4)); }
+  const sup = support(S, team, H); if (sup) return sup;
   const th = threats(S, team);
   if (th.length) return defend(S, B, th, H);
   return attack(S, B, H, e);
+}
+
+// spells that help its own: a blessing on hurt fighters, a cold snap on the tower its fighters are at
+function support(S, team, H) {
+  const mine = S.units.filter(u => u.team === team && !(u.down > 0));
+  const bless = H.find(h => h.id === 'blessing');
+  if (bless) {
+    const hurt = mine.filter(u => u.hp < u.maxHp * 0.6 && u.maxHp >= 250), c = cluster(hurt), big = hurt.find(u => u.maxHp >= 1000 && u.hp < u.maxHp * 0.5);
+    if (c && c.n >= 2) return place(S, team, bless.i, c.x, c.z);
+    if (big) return place(S, team, bless.i, big.x, big.z);
+  }
+  const cold = H.find(h => h.id === 'coldsnap');
+  if (cold) for (const t of S.towers) if (t.team !== team && t.hp > 0 && t.awake && !(t.frozen > 0) && mine.filter(u => Math.hypot(u.x - t.x, u.z - t.z) < 2.2).length >= 2) return place(S, team, cold.i, t.x, t.z + side(team) * 0.5);
+  return null;
 }
 
 function defend(S, B, th, H) {
@@ -46,7 +61,8 @@ function defend(S, B, th, H) {
     if (crowd && crowd.n >= 3) s += (c.splash || hurts(h) || h.id === 'coldsnap') ? 3 : 0;
     if (heavy.length) s += c.kind === 'unit' && (c.dmg / c.rate) > 70 ? 2 : 0, s += h.id === 'gang' ? 2 : 0;
     if (c.kind === 'building') s += 1;
-    if (h.id === 'blessing' || c.onlyStruct || h.id === 'barracks') s -= 4;       // none of these stops an attack
+    if (h.id === 'blessing' || c.onlyStruct) s -= 4;       // neither stops an attack
+    if (h.id === 'barracks') s -= 0.5;                      // it draws the attackers and sends out help, but does not shoot
     if (h.id === 'coldsnap') s += heavy.length && pressure > 1500 ? 2 : -1;
     if (c.heal) s -= 1;
     s -= h.cost * 0.25;
@@ -69,7 +85,7 @@ function attack(S, B, H, e) {
   const units = H.filter(h => h.c.kind === 'unit');
   if (B.push && S.t - B.pushAt < 6) {
     const lead = S.units.find(u => u.id === B.push.lead);
-    const sup = units.filter(h => (h.c.range > 1.2 || h.id === 'gang') && !h.c.onlyStruct).sort((a, b) => b.cost - a.cost)[0];
+    const sup = units.filter(h => (h.c.range > 1.2 || h.id === 'gang') && !h.c.onlyStruct).sort((a, b) => (b.c.heal ? 9 : b.cost) - (a.c.heal ? 9 : a.cost))[0];   // a mender first: she keeps the lead alive
     if (lead && sup && e >= sup.cost + 1) { B.push = null; return place(S, team, sup.i, lead.x, lead.z + sz * 1.2); }
     if (!lead) B.push = null;
     return null;
@@ -80,15 +96,16 @@ function attack(S, B, H, e) {
     if (sp && low && low.hp < 500) return place(S, team, sp.i, low.x, low.z);
   }
   // a barracks at the back when there is mana to spare
-  const bar = H.find(h => h.id === 'barracks'); if (bar && e >= 8 && !S.builds.some(b => b.team === team && b.card === 'barracks')) return place(S, team, bar.i, (B.r() - 0.5) * 3, sz * 4.6);
+  const bar = H.find(h => h.id === 'barracks'); if (bar && e >= 6 && !S.builds.some(b => b.team === team && b.card === 'barracks')) return place(S, team, bar.i, (B.r() - 0.5) * 3, sz * 4.6);
   if (!units.length) {
     const b = H.find(h => h.c.kind === 'building'); if (b && e >= 9) return place(S, team, b.i, (B.r() - 0.5) * 2, sz * 3.4);
     return null;
   }
   const lead = units.sort((a, b) => (b.c.hp - a.c.hp))[0];
   const lane = pickLane(S, team, B);
-  const z = sz * (lead.c.hp >= 1000 ? 6.0 : 2.0);
-  const ok = place(S, team, lead.i, lane * 2.6, z);
+  // a besieger with the Landing seal goes down in front of the enemy tower; a heavy one starts from the back
+  const drop = lead.seal === 'drop' && lead.c.onlyStruct, z = drop ? -sz * 4.0 : sz * (lead.c.hp >= 1000 ? 6.0 : 2.0);
+  const ok = place(S, team, lead.i, drop ? lane * 1.9 : lane * 2.6, z);
   if (ok) { const u = S.units[S.units.length - 1]; B.push = { lead: u.id, lane }; B.pushAt = S.t; }
   return ok;
 }
