@@ -1,6 +1,8 @@
 // The run: 4 stages × 3 fights (warm-up, strong, boss), rewards «1 of 3», the deck of 8, relics, skips, and what
-// stays between runs (the base, unlocked cards, stakes). Plain data, saved after every screen.
-import { CARDS, START_DECK, RELICS } from './core.js';
+// stays between runs (the base, stakes). Plain data, saved after every screen.
+// A reward is one of three different kinds: a new card (any of the pool not in the deck), an upgrade of a card of the
+// player's choice (level 3 is a choice of two evolutions), and a relic or a seal (the player picks the card it goes on).
+import { CARDS, START_DECK, RELICS, SEALS, sealOk } from './core.js';
 
 export const STAGES = [
   { fights: [
@@ -25,18 +27,24 @@ export const STAGES = [
   ] },
 ];
 export const KINDS = ['warmup', 'strong', 'boss'];
-export const POOL = ['knight', 'archer', 'brute', 'cloudmage', 'gang', 'battlemage', 'catapult', 'starfall', 'watchtower', 'blessing', 'shield', 'axe'];
-export const BASE_UNLOCKED = [...START_DECK, 'watchtower', 'blessing'];
+export const POOL = ['knight', 'archer', 'brute', 'cloudmage', 'gang', 'battlemage', 'shield', 'axe', 'sieger', 'mender', 'lich', 'revenant', 'marksman', 'prowler', 'catapult', 'watchtower', 'barracks', 'starfall', 'blessing', 'coldsnap'];
 export const MAX_RELICS = 3, BASE_MAX = 10;
 
 // ---------- meta (between runs) ----------
-export function newMeta() { return { v: 1, base: 0, unlocked: BASE_UNLOCKED.slice(), stake: 0, maxStake: 0, runs: 0, wins: 0, best: 0 }; }
+export function newMeta() { return { v: 1, base: 0, stake: 0, maxStake: 0, runs: 0, wins: 0, best: 0 }; }
 export const baseTowerHp = (meta) => 1 + Math.min(meta.base, BASE_MAX) * 0.03;         // +3 % tower health per step
 export const baseEnergy = (meta) => (meta.base >= 5 ? 1 : 0) + (meta.base >= 10 ? 1 : 0);  // +1 starting energy at 5 and 10
 
 // ---------- a run ----------
 export function newRun(meta, seed = Date.now() % 1e9) {
-  return { v: 1, seed, stage: 0, node: 0, deck: START_DECK.map(id => ({ id, lvl: 1 })), relics: [], skipped: [], bossBonus: false, reward: null, over: false, won: false, fights: 0, stake: meta.stake, unlockedNow: [] };
+  return { v: 1, seed, stage: 0, node: 0, deck: START_DECK.map(id => ({ id, lvl: 1 })), relics: [], skipped: [], bossBonus: false, reward: null, over: false, won: false, fights: 0, stake: meta.stake };
+}
+// a run saved by 0.2.0: level-3 cards had one fixed perk (now evolution «a»), rewards named the card to upgrade
+export function migrateRun(run, meta) {
+  if (!run || !Array.isArray(run.deck)) return run;
+  for (const c of run.deck) if (c.lvl >= 3 && !c.evo) c.evo = 'a';
+  if (run.reward && run.reward.some(o => o.type === 'upgrade' && 'index' in o)) run.reward = offer(run, meta);
+  return run;
 }
 export function current(run) { return STAGES[run.stage].fights[run.node]; }
 export function fightConfig(run, meta) {
@@ -44,7 +52,7 @@ export function fightConfig(run, meta) {
   const lvl = Math.min(3, f.lvl + (stake >= 2 ? 1 : 0));
   return {
     seed: run.seed * 31 + run.stage * 7 + run.node,
-    decks: [run.deck.map(c => ({ ...c })), f.deck.map(id => ({ id, lvl }))],
+    decks: [run.deck.map(c => ({ ...c })), f.deck.map(id => ({ id, lvl }))],     // opponents: no seals, evolution «a» at level 3
     relics: [run.relics.slice(), []],
     towerHp: [baseTowerHp(meta), f.hp * (1 + 0.1 * stake)],
     regen: [1, 1 + 0.05 * stake],
@@ -63,33 +71,33 @@ export function skip(run) {
 export function afterFight(run, meta, won, rand = Math.random) {
   run.fights++;
   if (!won) { run.over = true; run.won = false; endRun(run, meta); return null; }
-  if (run.stage === 0 && run.node === 2 && !meta.unlocked.includes('shield')) unlock(run, meta, 'shield');   // reaching stage 2
-  if (run.stage === 2 && run.node === 2 && !meta.unlocked.includes('axe')) unlock(run, meta, 'axe');
   if (run.stage === STAGES.length - 1 && run.node === 2) { run.over = true; run.won = true; finishWon(run, meta); return null; }   // the final boss: no reward, the run is won
   run.reward = offer(run, meta, rand);
   return run.reward;
 }
-function unlock(run, meta, id) { meta.unlocked.push(id); run.unlockedNow.push(id); }
 
+export const canUpgrade = (card) => card.lvl < 3;
+export const sealFits = (seal, card) => sealOk(seal, card.id) && card.seal !== seal;
 export function offer(run, meta, rand = Math.random) {
-  const inDeck = new Set(run.deck.map(c => c.id));
-  const fresh = meta.unlocked.filter(id => !inDeck.has(id));
-  const upgradable = run.deck.map((c, i) => ({ c, i })).filter(o => o.c.lvl < 3);
-  const pickOne = (a) => a[Math.floor(rand() * a.length)];
-  const ups = upgradable.slice(); const takeUp = () => { if (!ups.length) return null; const k = Math.floor(rand() * ups.length); return { type: 'upgrade', index: ups.splice(k, 1)[0].i }; };
-  const out = [];
-  out.push(fresh.length ? { type: 'card', id: pickOne(fresh) } : takeUp());
-  out.push(takeUp());
+  const inDeck = new Set(run.deck.map(c => c.id)), pickOne = (a) => a[Math.floor(rand() * a.length)];
+  const seals = Object.keys(SEALS).filter(s => run.deck.some(c => sealFits(s, c)));
+  const takeSeal = () => (seals.length ? { type: 'seal', id: seals.splice(Math.floor(rand() * seals.length), 1)[0] } : null);
+  const out = [{ type: 'card', id: pickOne(POOL.filter(id => !inDeck.has(id))) }];
+  out.push(run.deck.some(canUpgrade) ? { type: 'upgrade' } : takeSeal());
   const relicsLeft = RELICS.filter(r => !run.relics.includes(r));
-  out.push(run.relics.length < MAX_RELICS && relicsLeft.length ? { type: 'relic', id: pickOne(relicsLeft) } : takeUp());
+  out.push(run.relics.length < MAX_RELICS && relicsLeft.length && rand() < 0.5 ? { type: 'relic', id: pickOne(relicsLeft) } : takeSeal());
   return out.filter(Boolean);
 }
-// apply a chosen reward; a new card needs the index of the card it replaces (or -1 to decline)
-export function take(run, choice, replaceIndex = -1) {
+// Applies a chosen reward. `index` is the deck card it goes on: the one a new card replaces (-1 to decline), the one
+// upgraded (with `evo` 'a' or 'b' when it reaches level 3), the one that gets the seal. An invalid choice changes
+// nothing and returns false.
+export function take(run, choice, index = -1, evo = 'a') {
   if (!choice) return advance(run);
-  if (choice.type === 'upgrade') run.deck[choice.index].lvl = Math.min(3, run.deck[choice.index].lvl + 1);
-  if (choice.type === 'relic' && run.relics.length < MAX_RELICS) run.relics.push(choice.id);
-  if (choice.type === 'card' && replaceIndex >= 0) run.deck[replaceIndex] = { id: choice.id, lvl: 1 };
+  const card = run.deck[index];
+  if (choice.type === 'card') { if (index >= 0) { if (!card) return false; run.deck[index] = { id: choice.id, lvl: Math.min(2, card.lvl) }; } }   // the newcomer keeps the level (not the evolution, not the seal)
+  else if (choice.type === 'upgrade') { if (!card || !canUpgrade(card)) return false; card.lvl++; if (card.lvl === 3) card.evo = evo === 'b' ? 'b' : 'a'; }
+  else if (choice.type === 'seal') { if (!card || !sealFits(choice.id, card)) return false; card.seal = choice.id; }
+  else if (choice.type === 'relic') { if (run.relics.length < MAX_RELICS) run.relics.push(choice.id); }
   return advance(run);
 }
 function advance(run) {

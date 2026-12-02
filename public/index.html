@@ -70,6 +70,7 @@
   .nm { margin-top: 3px; text-align: center; color: #fff8ec; font-size: 11.5px; font-weight: 900; line-height: 1.05; }
   .spellArt { position: absolute; inset: 8% 6% 16%; border-radius: 10px; }
   .spellArt.starfall { background: radial-gradient(circle, #fff6c0 0 22%, #ffd040 23% 26%, #fff0 27%), radial-gradient(circle at 25% 25%, #ffe680 0 9%, #fff0 10%), radial-gradient(circle at 75% 35%, #ffe680 0 8%, #fff0 9%), radial-gradient(circle at 60% 78%, #ffe680 0 7%, #fff0 8%); }
+  .spellArt.coldsnap { background: radial-gradient(circle, #ffffff 0 14%, #bfe9ff 15% 24%, #fff0 25%), conic-gradient(from 0deg, #fff0 0 4%, #7cc4ff 4% 8%, #fff0 8% 16.6%, #7cc4ff 16.6% 20.6%, #fff0 20.6% 33.3%, #7cc4ff 33.3% 37.3%, #fff0 37.3% 50%, #7cc4ff 50% 54%, #fff0 54% 66.6%, #7cc4ff 66.6% 70.6%, #fff0 70.6% 83.3%, #7cc4ff 83.3% 87.3%, #fff0 87.3%); border-radius: 50%; inset: 14% 10% 22%; }
   .spellArt.blessing { background: radial-gradient(circle, #e8ffe0 0 20%, #7aff8a 21% 25%, #fff0 26%), radial-gradient(circle at 30% 70%, #b8ffc0 0 8%, #fff0 9%), radial-gradient(circle at 72% 28%, #b8ffc0 0 8%, #fff0 9%); }
   #mana { position: absolute; left: 12px; right: 12px; top: 146px; display: flex; align-items: center; gap: 8px; }
   .mgem { width: 31px; height: 36px; flex: none; clip-path: polygon(50% 0, 100% 38%, 50% 100%, 0 38%); background: radial-gradient(circle at 35% 30%, #e0f6ff, #4ab8ff 50%, #1a5ab8); display: flex; align-items: center; justify-content: center; } .mgem span { color: #fff; font-size: 15px; font-weight: 1000; text-shadow: 0 1px 0 #000; }
@@ -112,6 +113,22 @@
   .relicBig { width: 64px; height: 64px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff3c0, #e8c25a 55%, #8a5a10); display: flex; align-items: center; justify-content: center; font-size: 30px; box-shadow: 0 0 0 2px var(--gold-d); }
   .deckGrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px 10px; width: min(350px, 92vw); margin-top: 14px; }
   .deckGrid .kc.out .cf { box-shadow: 0 0 0 3px var(--red), 0 4px 0 #00000055; }
+  .deckGrid .kc.in2 .cf { box-shadow: 0 0 0 3px #49d06a, 0 0 14px #49d06a, 0 4px 0 #00000055; transform: translateY(-4px); } .deckGrid .kc.off { opacity: .32; cursor: default; }
+  /* a card's marks: its seal (a sign in a coloured dot) and its evolution (I or II) */
+  .seal { position: absolute; right: -6px; top: -7px; min-width: 21px; height: 21px; padding: 0 3px; box-sizing: border-box; border-radius: 11px; border: 1.6px solid #fff; box-shadow: 0 1px 0 #0008; color: #fff; font-size: 11.5px; font-weight: 1000; line-height: 18px; text-align: center; font-family: system-ui, sans-serif; z-index: 2; }
+  .seal.big { position: static; flex: none; min-width: 40px; height: 40px; border-radius: 20px; font-size: 21px; line-height: 36px; display: inline-block; }
+  .evo { position: absolute; right: 3px; bottom: 4px; min-width: 15px; padding: 0 3px; height: 15px; border-radius: 5px; background: #f2c12e; border: 1px solid #7a5200; color: #3a2400; font-size: 10px; font-weight: 1000; line-height: 14px; text-align: center; font-family: Georgia, serif; }
+  .evo.big, .evoRow .evo { position: static; flex: none; min-width: 26px; height: 26px; line-height: 24px; font-size: 15px; border-radius: 8px; display: inline-block; }
+  .deckStrip .seal { min-width: 15px; height: 15px; line-height: 13px; font-size: 8.5px; right: -4px; top: -5px; border-width: 1px; } .deckStrip .evo { display: none; } .deckStrip .kc { cursor: pointer; }
+  #nextCard .seal { min-width: 15px; height: 15px; line-height: 13px; font-size: 8.5px; } #nextCard .evo { display: none; }
+  .relicBig.up { background: radial-gradient(circle at 35% 30%, #fff0c8, #f0a03a 55%, #9a4a08); color: #fff; text-shadow: 0 1px 0 #7a3a00; }
+  .evoOpt { padding: 14px 9px; } .evoOpt h4 { font-size: 16px; } .evoOpt p { font-size: 13px; }
+  #sheet { position: fixed; inset: 0; z-index: 60; background: #0a1020c0; display: flex; align-items: center; justify-content: center; padding: 16px; }
+  #sheet[hidden] { display: none; }
+  .sheetBox { width: min(350px, 92vw); max-height: 86vh; overflow: auto; padding: 14px; display: flex; flex-direction: column; gap: 6px; }
+  .sub2 { margin-top: 8px; font-size: 11px; font-weight: 1000; letter-spacing: .04em; text-transform: uppercase; color: #9fb4dc; }
+  .evoRow { display: flex; gap: 10px; align-items: center; padding: 7px 9px; border-radius: 11px; background: #ffffff10; font-size: 12.5px; line-height: 1.25; color: #c9d4ea; opacity: .8; } .evoRow b { color: #fff; font-size: 14px; }
+  .evoRow.on { opacity: 1; background: #ffe68024; box-shadow: inset 0 0 0 1.5px var(--gold); }
   .stat { display: flex; gap: 8px; margin-top: 12px; } .stat div { padding: 8px 12px; border-radius: 12px; background: #ffffff14; text-align: center; font-weight: 1000; font-size: 20px; } .stat small { display: block; font-size: 11px; color: #d9bd7d; }
   .baseBar { display: flex; gap: 3px; width: 100%; margin-top: 6px; } .baseBar i { flex: 1; height: 12px; border-radius: 4px; background: #ffffff20; } .baseBar i.on { background: var(--blue); } .baseBar i.new { background: #9cc8ff; }
   #perf { position: absolute; left: 6px; top: calc(var(--top, 0px) + 60px); z-index: 60; font: 700 11px/1.2 monospace; color: #fff; background: #000a; padding: 3px 6px; border-radius: 6px; pointer-events: none; }
@@ -164,6 +181,7 @@
 <main id="reward" class="scr bg" hidden></main>
 <main id="deck" class="scr bg" hidden></main>
 <main id="end" class="scr bg" hidden></main>
+<div id="sheet" hidden></div>
 
 <section id="pause" class="screen tint" hidden>
   <div class="card" role="dialog" aria-modal="true">

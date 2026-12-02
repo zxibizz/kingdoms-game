@@ -6,7 +6,7 @@ OUT = pathlib.Path.home() / 'tmp/e2e/kingdoms'; OUT.mkdir(parents=True, exist_ok
 url = sys.argv[1] if len(sys.argv) > 1 else None
 srv = None
 if not url:
-    env = dict(os.environ, PORT='18491', PATH=os.path.expanduser('~/.local/node/bin') + ':' + os.environ['PATH'])
+    env = dict(os.environ, PORT='18491')
     srv = subprocess.Popen(['node', 'server/server.js'], cwd=pathlib.Path(__file__).parent.parent, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(1.2); url = 'http://127.0.0.1:18491/'
 errs = []; played = 0; mode = after = None
@@ -27,7 +27,7 @@ try:
         print('played by drag:', played)
         # then keep playing through the page's hook until the fight ends
         for k in range(200):
-            st = pg.evaluate("(() => { const k = window.__k; if (k.mode !== 'battle' || k.S.over) return 'over'; const S = k.S; const i = S.hand[0].findIndex(c => S.energy[0] >= ({knight:3,archer:3,brute:5,cloudmage:4,gang:3,battlemage:4,catapult:4,starfall:4,watchtower:4,blessing:3,shield:4,axe:4})[c.id]); if (i >= 0) { const id = S.hand[0][i].id; if (id === 'starfall' || id === 'blessing') k.play(i, 2.6, -5.5); else k.play(i, (Math.random() < .5 ? -2.6 : 2.6), 2.2); } return 'ok'; })()")
+            st = pg.evaluate("(() => { const k = window.__k; if (k.mode !== 'battle' || k.S.over) return 'over'; const S = k.S; const i = S.hand[0].findIndex(c => S.energy[0] >= k.cost(c)); if (i >= 0) { const id = S.hand[0][i].id; if (k.cards[id].kind === 'spell') k.play(i, 2.6, id === 'blessing' ? 3 : -5.5); else k.play(i, (Math.random() < .5 ? -2.6 : 2.6), 2.2); } return 'ok'; })()")
             if k == 25: pg.screenshot(path=str(OUT / '5-fight-mid.png'))
             if st == 'over': break
             pg.wait_for_timeout(250)
@@ -35,9 +35,10 @@ try:
         res = pg.evaluate("[window.__k.S.winner, window.__k.S.over, Math.round(window.__k.S.t), window.__k.mode]"); print('winner/over/t/mode', res)
         pg.click('#endBtn'); pg.wait_for_timeout(800); pg.screenshot(path=str(OUT / '7-after.png'))
         mode = pg.evaluate("window.__k.mode"); print('mode after fight:', mode)
-        if mode == 'reward':
-            pg.click('[data-o="1"]'); pg.click('#btnTake'); pg.wait_for_timeout(800); pg.screenshot(path=str(OUT / '8-map2.png'))
-            after = pg.evaluate("window.__k.mode"); print('mode:', after, 'node:', pg.evaluate("window.__k.run.node"))
+        if mode == 'reward':   # the upgrade: pick it, pick the first card it fits, take
+            pg.click('[data-o="1"]'); pg.click('#btnTake'); pg.wait_for_timeout(500); pg.screenshot(path=str(OUT / '8-pick.png'))
+            pg.click('.deckGrid .kc:not(.off)'); pg.click('#btnReplace'); pg.wait_for_timeout(800); pg.screenshot(path=str(OUT / '9-map2.png'))
+            after = pg.evaluate("window.__k.mode"); print('mode:', after, 'node:', pg.evaluate("window.__k.run.node"), 'levels:', pg.evaluate("window.__k.run.deck.map(c => c.lvl).join('')"))
         b.close()
 finally:
     if srv: srv.terminate()

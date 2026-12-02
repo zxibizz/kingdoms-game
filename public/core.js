@@ -1,33 +1,66 @@
 // The battle rules, without the browser: a fixed step, a seeded random, state as plain data.
 // World: x in [-W, W] (left..right), z in [-L, L]; the player is team 0 at z > 0 (bottom of the screen), the
 // opponent is team 1 at z < 0. A river crosses at |z| < RIVER; ground units cross only on the two bridges.
+//
+// A card in a deck is { id, lvl, evo?, seal? }: `lvl` 1–3 scales health and damage (`levelScale`); at level 3 the
+// card is one of its two evolutions (`evo` 'a' or 'b', see EVOS — each changes a rule, not a number); a seal
+// (SEALS) is a rule the player has put on that one card. Functions that take a card also take a bare id (level 1).
 
 export const STEP = 1 / 30;
 export const W = 4.6, L = 8.4, RIVER = 0.75, BRIDGES = [-2.6, 2.6], BRIDGE_HALF = 0.62;
 export const FIGHT_TIME = 90, OVERTIME = 45, ENERGY_MAX = 10, ENERGY_RATE = 1 / 2.0, HAND = 4, SPEED_K = 1.15;
 export const TOWERS = { sideX: 1.8, sideZ: 6.25, castleZ: 6.95 };
+export const TOKEN_CAP = 12;                              // living summoned units a side: a summon over it is skipped
 
 // ---------- cards ----------
-// kind: unit | building | spell. Stats are level 1; level 2 and 3 add health and damage (`levelScale`), level 3
-// also gives the card its perk (`perk`). Distances are world units, times seconds.
+// kind: unit | building | spell. Stats are level 1. Distances are world units, times seconds.
+// onlyStruct: attacks only towers and buildings; swims: crosses the river anywhere; token: summoned, never in a deck.
 export const CARDS = {
-  knight:     { kind: 'unit', cost: 3, hp: 620, dmg: 75, rate: 1.1, range: 0.55, speed: 1.15, r: 0.27, model: 'knight', perk: 'block' },
-  archer:     { kind: 'unit', cost: 3, hp: 260, dmg: 60, rate: 1.0, range: 4.2, speed: 1.15, r: 0.25, hitsAir: true, model: 'archer', perk: 'reach' },
-  brute:      { kind: 'unit', cost: 5, hp: 1550, dmg: 150, rate: 1.6, range: 0.62, speed: 0.85, r: 0.36, model: 'brute', perk: 'stun' },
-  cloudmage:  { kind: 'unit', cost: 4, hp: 380, dmg: 85, rate: 1.5, range: 3.0, speed: 1.2, r: 0.3, air: true, hitsAir: true, splash: 0.7, model: 'cloudmage', perk: 'wide' },
-  gang:       { kind: 'unit', cost: 3, count: 3, hp: 150, dmg: 45, rate: 0.9, range: 0.45, speed: 1.55, r: 0.2, model: 'gang', perk: 'more' },
-  battlemage: { kind: 'unit', cost: 4, hp: 420, dmg: 130, rate: 1.7, range: 4.8, speed: 1.05, r: 0.27, hitsAir: true, model: 'battlemage', perk: 'chain' },
-  shield:     { kind: 'unit', cost: 4, hp: 1300, dmg: 50, rate: 1.2, range: 0.55, speed: 0.9, r: 0.3, model: 'shield', perk: 'guard' },
-  axe:        { kind: 'unit', cost: 4, hp: 480, dmg: 110, rate: 1.6, range: 4.0, speed: 1.05, r: 0.27, splash: 0.5, model: 'axe', perk: 'reach' },
-  catapult:   { kind: 'building', cost: 4, hp: 900, life: 30, dmg: 120, rate: 2.6, range: 6.5, minRange: 1.4, splash: 0.9, r: 0.45, model: 'catapult', perk: 'double' },
-  watchtower: { kind: 'building', cost: 4, hp: 1000, life: 35, dmg: 55, rate: 0.8, range: 5.5, hitsAir: true, r: 0.45, model: 'watchtower', perk: 'double' },
-  starfall:   { kind: 'spell', cost: 4, radius: 1.6, dmg: 280, towerShare: 0.35, model: 'starfall', perk: 'stun' },
-  blessing:   { kind: 'spell', cost: 3, radius: 1.8, heal: 300, model: 'blessing', perk: 'shield' },
+  knight:     { kind: 'unit', cost: 3, hp: 620, dmg: 75, rate: 1.1, range: 0.55, speed: 1.15, r: 0.27 },
+  archer:     { kind: 'unit', cost: 3, hp: 260, dmg: 60, rate: 1.0, range: 4.2, speed: 1.15, r: 0.25, hitsAir: true },
+  brute:      { kind: 'unit', cost: 5, hp: 1550, dmg: 150, rate: 1.6, range: 0.62, speed: 0.85, r: 0.36 },
+  cloudmage:  { kind: 'unit', cost: 4, hp: 380, dmg: 85, rate: 1.5, range: 3.0, speed: 1.2, r: 0.3, air: true, hitsAir: true, splash: 0.7 },
+  gang:       { kind: 'unit', cost: 3, count: 3, hp: 150, dmg: 45, rate: 0.9, range: 0.45, speed: 1.55, r: 0.2 },
+  battlemage: { kind: 'unit', cost: 4, hp: 420, dmg: 130, rate: 1.7, range: 4.8, speed: 1.05, r: 0.27, hitsAir: true },
+  shield:     { kind: 'unit', cost: 4, hp: 1300, dmg: 50, rate: 1.2, range: 0.55, speed: 0.9, r: 0.3 },
+  axe:        { kind: 'unit', cost: 4, hp: 480, dmg: 110, rate: 1.6, range: 4.0, speed: 1.05, r: 0.27, splash: 0.5 },
+  sieger:     { kind: 'unit', cost: 5, hp: 2100, dmg: 170, rate: 1.8, range: 0.62, speed: 0.8, r: 0.38, onlyStruct: true },
+  mender:     { kind: 'unit', cost: 3, hp: 340, dmg: 35, rate: 1.4, range: 3.6, speed: 1.05, r: 0.26, hitsAir: true, heal: 55, healEvery: 2, healR: 2 },
+  lich:       { kind: 'unit', cost: 5, hp: 520, dmg: 75, rate: 1.5, range: 4.4, speed: 0.95, r: 0.28, hitsAir: true, summonEvery: 6 },
+  revenant:   { kind: 'unit', cost: 3, hp: 560, dmg: 70, rate: 1.2, range: 0.55, speed: 1.1, r: 0.27, revives: 1 },
+  marksman:   { kind: 'unit', cost: 4, hp: 250, dmg: 190, rate: 2.4, range: 5.6, speed: 1.0, r: 0.25, hitsAir: true },
+  prowler:    { kind: 'unit', cost: 3, hp: 430, dmg: 95, rate: 0.9, range: 0.5, speed: 1.75, r: 0.24, swims: true },
+  servant:    { kind: 'unit', cost: 0, hp: 110, dmg: 40, rate: 1.0, range: 0.45, speed: 1.4, r: 0.2, token: true },
+  catapult:   { kind: 'building', cost: 4, hp: 900, life: 30, dmg: 120, rate: 2.6, range: 6.5, minRange: 1.4, splash: 0.9, r: 0.45 },
+  watchtower: { kind: 'building', cost: 4, hp: 1000, life: 35, dmg: 55, rate: 0.8, range: 5.5, hitsAir: true, r: 0.45 },
+  barracks:   { kind: 'building', cost: 5, hp: 1100, life: 30, r: 0.5, spawnEvery: 5 },
+  starfall:   { kind: 'spell', cost: 4, radius: 1.6, dmg: 280, towerShare: 0.35 },
+  blessing:   { kind: 'spell', cost: 3, radius: 1.8, heal: 300 },
+  coldsnap:   { kind: 'spell', cost: 4, radius: 1.7, freeze: 3 },
 };
 export const START_DECK = ['knight', 'archer', 'brute', 'cloudmage', 'gang', 'battlemage', 'catapult', 'starfall'];
-export const levelScale = (lvl) => [1, 1, 1.12, 1.25][lvl] || 1;
+export const levelScale = (lvl) => [1, 1, 1.25, 1.5][lvl] || 1;
+// The two evolutions of every card (level 3). The rules live where they act: search for 'card:a' / 'card:b'.
+export const EVOS = Object.keys(CARDS).filter(id => !CARDS[id].token);
 
 export const RELICS = ['freeFirst', 'slowSpells', 'fallenGang', 'castleAwake', 'buildToRiver', 'towerEnergy'];
+
+// ---------- seals ----------
+// One per card. The value says which cards a seal may go on (a seal that would do nothing there is not offered).
+export const SEALS = {
+  cheap: () => true,                                   // costs 1 less
+  twin: (c) => c.kind === 'unit',                      // twice as many come out, costs 2 more
+  blast: (c) => c.kind !== 'spell',                    // explodes when killed
+  drop: (c) => c.kind !== 'spell',                     // may be placed on the enemy half, up to the towers' line
+  rime: (c, id) => (c.kind === 'unit' && !c.onlyStruct) || id === 'catapult' || id === 'watchtower' || id === 'starfall',   // its hits slow
+  leech: (c) => c.kind === 'unit',                     // heals itself for a share of the damage it deals
+  echo: () => true,                                    // once played it is the next card again
+  armor: (c) => c.kind !== 'spell',                    // enters with a shield against two hits
+  opener: () => true,                                  // always in the opening hand
+};
+export const sealOk = (seal, id) => !!(SEALS[seal] && CARDS[id] && !CARDS[id].token && SEALS[seal](CARDS[id], id));
+const asCard = (card, lvl) => (typeof card === 'string' ? { id: card, lvl: lvl || 1 } : card);
+export const cardCost = (card) => { const k = asCard(card); return Math.max(1, CARDS[k.id].cost - (k.seal === 'cheap' ? 1 : 0) + (k.seal === 'twin' ? 2 : 0)); };
 
 // ---------- random ----------
 export function rng(seed) {
@@ -36,17 +69,19 @@ export function rng(seed) {
 }
 
 // ---------- setup ----------
-// opts: { seed, decks: [ [{id,lvl}], [{id,lvl}] ], relics: [[...], []], towerHp: [mult, mult], regen: [mult, mult],
+// opts: { seed, decks: [ [card], [card] ], relics: [[...], []], towerHp: [mult, mult], regen: [mult, mult],
 //         boss: null | 'builder' | 'draft' | 'fog' | 'baron', skipBonus: bool, castleHp: [mult, mult] }
 export function newFight(opts = {}) {
   const r = rng(opts.seed ?? 1);
-  const decks = (opts.decks || [START_DECK.map(id => ({ id, lvl: 1 })), START_DECK.map(id => ({ id, lvl: 1 }))]).map(d => shuffle(d.slice(), r));
+  const start = () => START_DECK.map(id => ({ id, lvl: 1 }));
+  // shuffled; cards with the Vanguard seal come first, in deck order (so they are the opening hand)
+  const decks = (opts.decks || [start(), start()]).map(d => { const sh = shuffle(d.slice(), r); return [...d.filter(c => c.seal === 'opener'), ...sh.filter(c => c.seal !== 'opener')]; });
   const S = {
     t: 0, over: false, overtime: false, winner: -1, seq: 1, rnd: r,
     boss: opts.boss || null, relics: opts.relics || [[], []],
     energy: (opts.startEnergy || [5, 5]).slice(), regen: (opts.regen || [1, 1]).slice(), played: [0, 0],
     decks, hand: decks.map(d => d.slice(0, HAND)), queue: decks.map(d => d.slice(HAND)),
-    towers: [], units: [], builds: [], shots: [], fx: [], flags: [0, 0], log: [],
+    towers: [], units: [], builds: [], shots: [], zones: [], fx: [], flags: [0, 0], log: [],
     bossTimer: 35,
   };
   if (S.boss === 'baron') S.regen[1] *= 1.15;
@@ -62,19 +97,21 @@ export function newFight(opts = {}) {
 function shuffle(a, r) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 function tower(S, team, kind, x, z, hp) {
   const castle = kind === 'castle';
-  return { id: S.seq++, team, kind, x, z, hp, maxHp: hp, r: castle ? 0.95 : 0.55, range: castle ? 5.0 : 4.5, dmg: castle ? 90 : 60, rate: castle ? 1.0 : 0.9, cd: 0.5, awake: !castle, hitsAir: true, structure: true };
+  return { id: S.seq++, team, kind, x, z, hp, maxHp: hp, r: castle ? 0.95 : 0.55, range: castle ? 5.0 : 4.5, dmg: castle ? 90 : 60, rate: castle ? 1.0 : 0.9, cd: 0.5, awake: !castle, hitsAir: true, structure: true, stun: 0, frozen: 0 };
 }
 
 // ---------- placing a card ----------
 export function zoneOk(S, team, card, x, z) {
-  const c = CARDS[card]; if (!c) return false;
+  const k = asCard(card), c = CARDS[k.id]; if (!c) return false;
   if (c.kind === 'spell') return Math.abs(x) <= W && Math.abs(z) <= L;
   if (Math.abs(x) > W - 0.3 || Math.abs(z) > L - 0.3) return false;
   const own = team === 0 ? z : -z;                 // distance into own half
   const minOwn = c.kind === 'building' && !S.relics[team].includes('buildToRiver') ? 2.0 : RIVER + 0.2;
   if (own >= minOwn) return !blocked(S, x, z, c.r || 0.3);
+  if (own > -RIVER - 0.2 || own < -4.2) return false;       // the river; the enemy's back half
+  if (k.seal === 'drop') return !blocked(S, x, z, c.r || 0.3);   // Landing: the enemy half up to the towers' line
   // past a broken enemy side tower the lane on that side opens up to the middle of the enemy half
-  if (c.kind === 'unit' && own <= -RIVER - 0.2 && own >= -4.2) {
+  if (c.kind === 'unit') {
     const side = x < 0 ? -1 : 1, enemySide = S.towers.find(t => t.team !== team && t.kind === 'side' && Math.sign(t.x) === side);
     if (enemySide && enemySide.hp <= 0) return true;
   }
@@ -83,84 +120,143 @@ export function zoneOk(S, team, card, x, z) {
 function blocked(S, x, z, r) { return S.towers.some(t => t.hp > 0 && Math.hypot(t.x - x, t.z - z) < t.r + r) || S.builds.some(b => Math.hypot(b.x - x, b.z - z) < b.r + r); }
 
 export function costOf(S, team, card) {
-  const c = CARDS[card]; let cost = c.cost;
-  if (S.relics[team].includes('freeFirst') && S.played[team] === 0) cost = 0;
-  return cost;
+  if (S.relics[team].includes('freeFirst') && S.played[team] === 0) return 0;
+  return cardCost(card);
 }
 // Plays the hand card at index i; returns true when it was played.
 export function play(S, team, i, x, z) {
   if (S.over) return false;
   const h = S.hand[team][i]; if (!h) return false;
-  const c = CARDS[h.id], cost = costOf(S, team, h.id);
-  if (S.energy[team] + 1e-9 < cost || !zoneOk(S, team, h.id, x, z)) return false;
+  const cost = costOf(S, team, h);
+  if (S.energy[team] + 1e-9 < cost || !zoneOk(S, team, h, x, z)) return false;
   S.energy[team] -= cost; S.played[team]++;
-  // cycle: the played card goes to the back of the queue, the next one fills the slot
-  S.queue[team].push(h); S.hand[team][i] = S.queue[team].shift();
-  spawn(S, team, h.id, h.lvl, x, z);
+  // cycle: the next card fills the slot, the played one goes to the back of the queue (Echo: to its front)
+  S.hand[team][i] = S.queue[team].shift();
+  if (h.seal === 'echo') S.queue[team].unshift(h); else S.queue[team].push(h);
+  spawn(S, team, h, 0, x, z);
   S.log.push({ t: S.t, team, card: h.id, x, z });
   return true;
 }
-export function spawn(S, team, id, lvl, x, z, count = 0) {
-  const c = CARDS[id], k = levelScale(lvl), perk = lvl >= 3 ? c.perk : null;
-  if (c.kind === 'spell') return castSpell(S, team, id, lvl, x, z);
+// Puts a card's units, building or spell on the field. `count` forces the number of units (tokens: one at a time);
+// `extra` marks a summoned unit: { token: true, owner: id of the summoner }.
+export function spawn(S, team, card, lvl, x, z, count = 0, extra = null) {
+  const k = asCard(card, lvl), id = k.id, c = CARDS[id], m = levelScale(k.lvl), token = !!(extra && extra.token);
+  const evo = k.lvl >= 3 && !token ? (k.evo || 'a') : '', ek = evo ? id + ':' + evo : '', seal = token ? '' : (k.seal || '');
+  if (c.kind === 'spell') return castSpell(S, team, k, ek, seal, x, z);
+  const blocks = seal === 'armor' ? 2 : 0;
   if (c.kind === 'building') {
-    const b = { id: S.seq++, team, card: id, lvl, x, z, hp: c.hp * k, maxHp: c.hp * k, r: c.r, life: c.life, age: 0, range: c.range, minRange: c.minRange || 0, dmg: c.dmg * k, rate: c.rate, cd: 1.0, splash: c.splash || 0, hitsAir: !!c.hitsAir, structure: true, perk };
+    const b = { id: S.seq++, team, card: id, lvl: k.lvl, ek, seal, x, z, hp: c.hp * m, maxHp: c.hp * m, r: c.r, life: c.life, age: 0, range: c.range || 0, minRange: c.minRange || 0, dmg: (c.dmg || 0) * m, rate: c.rate || 0, cd: 1.0, splash: c.splash || 0, hitsAir: !!c.hitsAir, structure: true, stun: 0, frozen: 0, blocks, spT: c.spawnEvery || 0 };
     S.builds.push(b); S.fx.push({ t: S.t, kind: 'deploy', x, z, team }); return [b];
   }
-  const n = count || (c.count || 1) + (perk === 'more' ? 1 : 0), out = [];
+  const base = count || (c.count || 1) + (ek === 'gang:a' ? 1 : 0), n = !count && seal === 'twin' ? base * 2 : base, out = [];
   for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2, d = n > 1 ? 0.32 : 0;
+    const a = (i / n) * Math.PI * 2, d = n > 1 ? (n > 4 ? 0.5 : 0.32) : 0;
     const u = {
-      id: S.seq++, team, card: id, lvl, x: x + Math.cos(a) * d, z: z + Math.sin(a) * d, hp: c.hp * k, maxHp: c.hp * k,
-      dmg: c.dmg * k, rate: c.rate, cd: 0.6 + i * 0.05, range: c.range + (perk === 'reach' ? 1 : 0), speed: c.speed, r: c.r,
-      air: !!c.air, hitsAir: !!c.hitsAir, splash: (c.splash || 0) + (perk === 'wide' ? 0.3 : 0), perk,
-      blocks: perk === 'block' ? 1 : 0, target: 0, wp: null, stun: 0, slow: 0, deployT: 0.8, face: team === 0 ? Math.PI : 0, state: 'deploy', atkT: -9,
+      id: S.seq++, team, card: id, lvl: k.lvl, ek, seal, token, owner: extra ? extra.owner || 0 : 0,
+      x: x + Math.cos(a) * d, z: z + Math.sin(a) * d, hp: c.hp * m, maxHp: c.hp * m,
+      dmg: c.dmg * m, rate: c.rate, rateNow: c.rate, cd: 0.6 + i * 0.05, range: c.range, speed: c.speed, r: c.r,
+      air: !!c.air, hitsAir: !!c.hitsAir, splash: c.splash || 0, onlyStruct: !!c.onlyStruct, swims: !!c.swims,
+      blocks, hits: 0, n: 0, seen: [], run: 0, revives: (c.revives || 0) + (ek === 'revenant:a' ? 1 : 0), down: 0,
+      healT: c.healEvery || 0, sumT: c.summonEvery ? c.summonEvery * 0.5 : 0, stealth: ek === 'prowler:a',
+      target: 0, stun: 0, slow: 0, frozen: 0, haste: 0, wind: 0, burn: null, kb: null, shard: null,
+      deployT: token ? 0.5 : 0.8, face: team === 0 ? Math.PI : 0, state: 'deploy', atkT: -9,
     };
     if (S.boss === 'draft' && team === 1 && u.air) u.speed *= 2;
     S.units.push(u); out.push(u);
   }
-  S.fx.push({ t: S.t, kind: 'deploy', x, z, team });
+  S.fx.push({ t: S.t, kind: token ? 'summon' : 'deploy', x, z, team });
   return out;
 }
-function castSpell(S, team, id, lvl, x, z) {
-  const c = CARDS[id], k = levelScale(lvl), perk = lvl >= 3 ? c.perk : null;
+const tokens = (S, team) => S.units.reduce((n, u) => n + (u.team === team && u.token && u.hp > 0 ? 1 : 0), 0);
+// summoned units: plain (no evolution, no seal), at the summoner's level, up to the side's cap
+function summon(S, team, id, lvl, x, z, n, owner = 0) {
+  const out = [];
+  for (let i = 0; i < n && tokens(S, team) < TOKEN_CAP; i++) out.push(...spawn(S, team, { id, lvl }, 0, Math.max(-W + 0.3, Math.min(W - 0.3, x + (i ? 0.45 : 0))), z, 1, { token: true, owner }));
+  return out;
+}
+function castSpell(S, team, k, ek, seal, x, z) {
+  const id = k.id, c = CARDS[id], m = levelScale(k.lvl);
   S.fx.push({ t: S.t, kind: id, x, z, team, r: c.radius });
   if (id === 'blessing') {
-    for (const u of S.units) if (u.team === team && Math.hypot(u.x - x, u.z - z) <= c.radius + u.r) { u.hp = Math.min(u.maxHp, u.hp + c.heal * k); if (perk === 'shield') u.blocks = Math.max(u.blocks, 1); }
+    for (const u of S.units) if (u.team === team && !(u.down > 0) && Math.hypot(u.x - x, u.z - z) <= c.radius + u.r) {
+      u.hp = Math.min(u.maxHp, u.hp + c.heal * m);
+      if (ek === 'blessing:a') u.blocks = Math.max(u.blocks, 1);          // Aegis
+      if (ek === 'blessing:b') u.haste = Math.max(u.haste, 5);            // Uplift
+    }
+    return [];
+  }
+  if (id === 'coldsnap') {
+    for (const e of enemiesIn(S, team, x, z, c.radius, true)) {
+      e.stun = Math.max(e.stun || 0, c.freeze); e.frozen = Math.max(e.frozen || 0, c.freeze);
+      if (ek === 'coldsnap:b') e.shard = { dmg: 150 * m, team };          // Shards: hurt when the ice breaks
+    }
+    if (ek === 'coldsnap:a') S.zones.push({ id: S.seq++, kind: 'ice', team, x, z, r: c.radius, t: c.freeze + 4, acc: 0, dps: 0 });   // Ice Field
     return [];
   }
   for (const e of enemiesIn(S, team, x, z, c.radius, true)) {
-    hurt(S, e, e.kind ? c.dmg * k * c.towerShare : c.dmg * k, team);
+    hurt(S, e, e.kind ? c.dmg * m * c.towerShare : c.dmg * m, team);
     if (!e.structure) {
-      if (perk === 'stun') e.stun = Math.max(e.stun, 1);
+      if (ek === 'starfall:a') e.stun = Math.max(e.stun, 1);              // Daze
       if (S.relics[team].includes('slowSpells')) e.slow = Math.max(e.slow, 2);
+      if (seal === 'rime') e.slow = Math.max(e.slow, 1.5);
     }
   }
+  if (ek === 'starfall:b') S.zones.push({ id: S.seq++, kind: 'fire', team, x, z, r: c.radius * 0.8, t: 4, acc: 0, dps: 45 * m });   // Burning Sky
   return [];
 }
+const alive = (e) => e.hp > 0 && !(e.down > 0);
 function enemiesIn(S, team, x, z, r, air) {
   const out = [];
-  for (const u of S.units) if (u.team !== team && u.hp > 0 && (air || !u.air) && Math.hypot(u.x - x, u.z - z) <= r + u.r) out.push(u);
+  for (const u of S.units) if (u.team !== team && alive(u) && (air || !u.air) && Math.hypot(u.x - x, u.z - z) <= r + u.r) out.push(u);
   for (const b of S.builds) if (b.team !== team && b.hp > 0 && Math.hypot(b.x - x, b.z - z) <= r + b.r) out.push(b);
   for (const t of S.towers) if (t.team !== team && t.hp > 0 && Math.hypot(t.x - x, t.z - z) <= r + t.r) out.push(t);
   return out;
 }
 
 // ---------- damage ----------
-function hurt(S, e, amount, byTeam) {
-  if (e.hp <= 0) return;
-  if (e.blocks > 0) { e.blocks--; S.fx.push({ t: S.t, kind: 'block', x: e.x, z: e.z }); return; }
-  if (e.perk === 'guard') amount *= 0.7;
+// src: the unit or building that dealt it (for thorns, leech, loot); dot: burning and the like — not a hit, so
+// shields and thorns do not answer it.
+function hurt(S, e, amount, byTeam, src = null, dot = false) {
+  if (!alive(e)) return;
+  if (!dot) {
+    if (e.blocks > 0) { e.blocks--; S.fx.push({ t: S.t, kind: 'block', x: e.x, z: e.z }); return; }
+    if (e.ek === 'knight:a' && ++e.hits % 3 === 0) { S.fx.push({ t: S.t, kind: 'block', x: e.x, z: e.z }); return; }   // Bulwark: every third hit
+    if (e.ek === 'shield:a' && src && !src.structure && src.range <= 1.2 && alive(src)) { S.fx.push({ t: S.t, kind: 'thorn', x: src.x, z: src.z }); hurt(S, src, 35 * levelScale(e.lvl), e.team); }   // Thorns
+  }
+  const dealt = Math.min(amount, e.hp);
   e.hp -= amount;
   if (e.kind) e.awake = true;                                     // a hit castle wakes up
-  if (e.hp <= 0) {
-    e.hp = 0;
-    if (e.kind) towerDown(S, e, byTeam);
-    else if (!e.structure) {
-      S.fx.push({ t: S.t, kind: 'death', x: e.x, z: e.z, team: e.team, card: e.card });
-      if (S.relics[e.team].includes('fallenGang') && e.card !== 'gang') spawn(S, e.team, 'gang', 1, e.x, e.z, 1);
-    } else S.fx.push({ t: S.t, kind: 'wreck', x: e.x, z: e.z, team: e.team });
-  }
+  if (src && src.seal === 'leech' && alive(src) && src.hp < src.maxHp) { src.hp = Math.min(src.maxHp, src.hp + dealt * 0.3); S.fx.push({ t: S.t, kind: 'leech', x: src.x, z: src.z }); }
+  if (e.hp > 0) return;
+  e.hp = 0;
+  if (e.kind) towerDown(S, e, byTeam);
+  else if (e.structure) buildGone(S, e, true);
+  else unitDown(S, e, src);
+}
+// A unit's death, in this order: its explosions; a revenant with a rise left lies down instead (and nothing else
+// happens); the Last Stand relic; an enemy lich's Reaping; the Looters' mana.
+function unitDown(S, e, src) {
+  const m = levelScale(e.lvl);
+  if (e.seal === 'blast') explode(S, e.team, e.x, e.z, 1.3, 180 * m);
+  if (e.ek === 'revenant:b') explode(S, e.team, e.x, e.z, 1.3, 160 * m);             // Last Word
+  if (e.revives > 0) { e.revives--; e.hp = 1; e.down = DOWN_TIME; e.stun = e.slow = e.frozen = 0; e.burn = e.kb = e.shard = null; e.target = 0; e.state = 'down'; S.fx.push({ t: S.t, kind: 'fall', x: e.x, z: e.z, team: e.team }); return; }
+  S.fx.push({ t: S.t, kind: 'death', x: e.x, z: e.z, team: e.team, card: e.card });
+  if (e.token) return;                                           // summoned units leave nothing behind
+  if (S.relics[e.team].includes('fallenGang') && e.card !== 'gang') summon(S, e.team, 'gang', 1, e.x, e.z, 1);
+  const lich = S.units.find(o => o.team !== e.team && o.ek === 'lich:b' && alive(o) && Math.hypot(o.x - e.x, o.z - e.z) <= 3);
+  if (lich && summon(S, lich.team, 'servant', lich.lvl, e.x, e.z, 1, lich.id).length) S.fx.push({ t: S.t, kind: 'reap', x: e.x, z: e.z });   // Reaping
+  if (src && src.ek === 'gang:b' && alive(src)) { S.energy[src.team] = Math.min(ENERGY_MAX, S.energy[src.team] + 1); S.fx.push({ t: S.t, kind: 'loot', x: e.x, z: e.z, team: src.team }); }   // Looters
+}
+export const DOWN_TIME = 2.4;                                    // a revenant lies this long before it rises
+// A building goes: killed (then Powder goes off) or its time ran out; the Garrison walks out either way.
+function buildGone(S, b, killed) {
+  S.fx.push({ t: S.t, kind: 'wreck', x: b.x, z: b.z, team: b.team });
+  if (killed && b.seal === 'blast') explode(S, b.team, b.x, b.z, 1.5, 220 * levelScale(b.lvl));
+  if (b.ek === 'watchtower:b') summon(S, b.team, 'archer', b.lvl, b.x - 0.25, b.z, 2);
+}
+function explode(S, team, x, z, r, dmg) {
+  S.fx.push({ t: S.t, kind: 'blast', x, z, r });
+  for (const o of enemiesIn(S, team, x, z, r, true)) hurt(S, o, o.kind ? dmg * 0.35 : dmg, team);
 }
 function towerDown(S, t, byTeam) {
   const other = 1 - t.team;
@@ -175,6 +271,7 @@ function end(S, winner) { if (S.over) return; S.over = true; S.winner = winner; 
 
 // ---------- movement ----------
 const sideOf = (z) => (z > 0 ? 0 : 1);                     // whose half a point is in
+const onBridge = (x, slack = 0) => BRIDGES.some(b => Math.abs(x - b) <= BRIDGE_HALF + slack);
 function laneTargets(S, u) {
   // enemy structures the unit walks towards when nothing is near: the closer side tower on its lane, the castle after
   const foe = 1 - u.team, side = u.x < 0 ? -1 : 1;
@@ -188,8 +285,9 @@ function laneTargets(S, u) {
   }
   return best;
 }
-function canHit(a, e) { return e.hp > 0 && (!e.air || a.hitsAir); }
+function canHit(a, e) { return alive(e) && (!e.air || a.hitsAir); }
 function pickTarget(S, u) {
+  if (u.onlyStruct) return laneTargets(S, u);
   const aggro = Math.max(u.range + 0.6, 3.5);
   let best = null, bd = 1e9;
   for (const e of S.units) if (e.team !== u.team && canHit(u, e)) { const d = Math.hypot(e.x - u.x, e.z - u.z); if (d < aggro && d < bd) { bd = d; best = e; } }
@@ -197,23 +295,34 @@ function pickTarget(S, u) {
   for (const t of S.towers) if (t.team !== u.team && t.hp > 0) { const d = Math.hypot(t.x - u.x, t.z - u.z) - t.r; if (d < u.range + 0.3 && d < bd) { bd = d; best = t; } }
   return best || laneTargets(S, u);
 }
+// Challenge: an enemy shield bearer near enough that this unit can hit takes its attention
+function taunter(S, u) {
+  let best = null, bd = 2.5;
+  for (const e of S.units) if (e.ek === 'shield:b' && e.team !== u.team && canHit(u, e)) { const d = Math.hypot(e.x - u.x, e.z - u.z); if (d < bd) { bd = d; best = e; } }
+  return best;
+}
 function find(S, id) { return S.units.find(u => u.id === id) || S.builds.find(b => b.id === id) || S.towers.find(t => t.id === id) || null; }
-function needsBridge(u, tx, tz) { return !u.air && sideOf(u.z) !== sideOf(tz) && Math.abs(u.z) >= RIVER - 0.05; }
+function needsBridge(u, tx, tz) { return !u.air && !u.swims && sideOf(u.z) !== sideOf(tz) && Math.abs(u.z) >= RIVER - 0.05; }
+const speedOf = (u) => u.speed * SPEED_K * (u.slow > 0 ? 0.55 : 1) * (u.haste > 0 || u.wind > 0 ? 1.35 : 1) * (charging(u) ? 1.8 : 1);
+export const charging = (u) => u.ek === 'sieger:b' && u.run >= 2.5;        // Run-up
+// the time between a unit's blows right now (Frenzied, haste and slow change it); the view times the swing by it
+export function rateOf(u) { let r = u.rate; if (u.ek === 'knight:b') r *= 0.5 + 0.5 * Math.max(0, u.hp / u.maxHp); if (u.haste > 0) r *= 0.7; if (u.slow > 0) r *= 1.3; return r; }
 function moveToward(S, u, tx, tz, stopAt, dt) {
   let gx = tx, gz = tz;
-  if (needsBridge(u, tx, tz) || (!u.air && Math.abs(u.z) < RIVER + 0.05 && sideOf(u.z) !== sideOf(tz))) {
+  const wades = u.air || u.swims;
+  if (!wades && (needsBridge(u, tx, tz) || (Math.abs(u.z) < RIVER + 0.05 && sideOf(u.z) !== sideOf(tz)))) {
     const bx = BRIDGES.reduce((a, b) => (Math.abs(b - u.x) < Math.abs(a - u.x) ? b : a));
-    const onBridge = Math.abs(u.x - bx) < BRIDGE_HALF - 0.1;
-    if (!onBridge || Math.abs(u.z) > RIVER + 0.3) { gx = bx; gz = u.z > 0 ? RIVER + 0.25 : -RIVER - 0.25; if (onBridge && Math.abs(u.z) <= RIVER + 0.3) gz = u.z > 0 ? -RIVER - 0.4 : RIVER + 0.4; }
+    const on = Math.abs(u.x - bx) < BRIDGE_HALF - 0.1;
+    if (!on || Math.abs(u.z) > RIVER + 0.3) { gx = bx; gz = u.z > 0 ? RIVER + 0.25 : -RIVER - 0.25; if (on && Math.abs(u.z) <= RIVER + 0.3) gz = u.z > 0 ? -RIVER - 0.4 : RIVER + 0.4; }
     else { gx = bx; gz = u.z > 0 ? -RIVER - 0.4 : RIVER + 0.4; }
     stopAt = 0.05;
   }
   const dx = gx - u.x, dz = gz - u.z, d = Math.hypot(dx, dz);
   if (d <= stopAt) return true;
-  const sp = u.speed * SPEED_K * (u.slow > 0 ? 0.55 : 1) * dt, k = Math.min(1, sp / d);
+  const sp = speedOf(u) * dt, k = Math.min(1, sp / d);
   u.x += dx * k; u.z += dz * k; u.face = Math.atan2(dx, dz);
   // ground units keep off the water
-  if (!u.air && Math.abs(u.z) < RIVER) {
+  if (!wades && Math.abs(u.z) < RIVER) {
     const bx = BRIDGES.reduce((a, b) => (Math.abs(b - u.x) < Math.abs(a - u.x) ? b : a));
     if (Math.abs(u.x - bx) > BRIDGE_HALF) u.x = bx + Math.sign(u.x - bx) * BRIDGE_HALF;
   }
@@ -233,35 +342,60 @@ export function step(S, dt = STEP) {
   for (const team of [0, 1]) S.energy[team] = Math.min(ENERGY_MAX, S.energy[team] + ENERGY_RATE * S.regen[team] * (S.overtime ? 2 : 1) * dt);
   if (S.boss === 'builder') { S.bossTimer -= dt; if (S.bossTimer <= 0) { S.bossTimer = 35; const x = (S.rnd() * 2 - 1) * 2.2, z = -(4.2 + S.rnd() * 1.2); if (!blocked(S, x, z, 0.45)) { const [b] = spawn(S, 1, 'watchtower', 1, x, z); b.hp = b.maxHp = b.maxHp * 0.6; } } }
 
+  // burning and icy ground
+  for (const zn of S.zones) {
+    zn.t -= dt; zn.acc += dt;
+    if (zn.kind === 'ice') { for (const u of S.units) if (u.team !== zn.team && alive(u) && !u.air && Math.hypot(u.x - zn.x, u.z - zn.z) <= zn.r + u.r) u.slow = Math.max(u.slow, 0.5); }
+    else if (zn.acc >= 0.5) { zn.acc -= 0.5; for (const e of enemiesIn(S, zn.team, zn.x, zn.z, zn.r, false)) if (!e.kind) hurt(S, e, zn.dps * 0.5, zn.team, null, true); }
+  }
+  S.zones = S.zones.filter(zn => zn.t > 0);
+
   // units
   for (const u of S.units) {
     if (u.hp <= 0) continue;
+    if (u.down > 0) { u.down -= dt; if (u.down <= 0) { u.down = 0; u.hp = u.maxHp * 0.6; u.state = 'idle'; u.cd = 0.5; S.fx.push({ t: S.t, kind: 'rise', x: u.x, z: u.z, team: u.team }); } continue; }
     if (u.deployT > 0) { u.deployT -= dt; continue; }
-    if (u.stun > 0) { u.stun -= dt; continue; }
-    if (u.slow > 0) u.slow -= dt;
+    status(S, u, dt);
+    if (!alive(u)) continue;
+    if (u.kb) {   // a knock-back is a short slide, never into the water
+      const nx = u.x + u.kb.vx * dt, nz = u.z + u.kb.vz * dt;
+      if (u.air || u.swims || Math.abs(nz) >= RIVER || onBridge(nx)) { u.x = nx; u.z = nz; }
+      if ((u.kb.t -= dt) <= 0) u.kb = null;
+    }
+    if (u.stun > 0) { u.stun -= dt; u.run = 0; continue; }
+    passive(S, u, dt);
     u.cd -= dt;
     let tgt = find(S, u.target);
-    if (!tgt || tgt.hp <= 0 || (tgt.structure && !tgt.kind && false) || !retarget(S, u, tgt)) { tgt = pickTarget(S, u); u.target = tgt ? tgt.id : 0; }
-    if (!tgt) { u.state = 'idle'; continue; }
+    const tn = u.onlyStruct ? null : taunter(S, u);
+    if (tn) { tgt = tn; u.target = tn.id; }
+    else if (!tgt || !alive(tgt) || !retarget(S, u, tgt)) { tgt = pickTarget(S, u); u.target = tgt ? tgt.id : 0; }
+    if (!tgt) { u.state = 'idle'; u.run = 0; continue; }
     const reach = u.range + (tgt.r || 0.3) + u.r * 0.3, d = Math.hypot(tgt.x - u.x, tgt.z - u.z);
     if (d <= reach && !(needsBridge(u, tgt.x, tgt.z) && u.range < 1)) {
       u.state = 'attack'; u.face = Math.atan2(tgt.x - u.x, tgt.z - u.z);
-      if (u.cd <= 0) { u.cd = u.rate; u.atkT = S.t; attack(S, u, tgt); }
-    } else { u.state = 'move'; moveToward(S, u, tgt.x, tgt.z, reach * 0.9, dt); }
+      if (u.cd <= 0) { u.cd = u.rateNow = rateOf(u); u.atkT = S.t; u.stealth = false; attack(S, u, tgt); u.run = 0; }
+    } else { u.state = 'move'; if (!(u.slow > 0)) u.run += dt; moveToward(S, u, tgt.x, tgt.z, reach * 0.9, dt); }
   }
   separate(S);
 
-  // buildings: age and shoot
+  // buildings: age, send out, shoot
   for (const b of S.builds) {
     if (b.hp <= 0) continue;
     b.age += dt; b.hp -= (b.maxHp / b.life) * dt;
-    if (b.hp <= 0) { b.hp = 0; S.fx.push({ t: S.t, kind: 'wreck', x: b.x, z: b.z, team: b.team }); continue; }
+    if (b.hp <= 0) { b.hp = 0; buildGone(S, b, false); continue; }
+    if (!awake(S, b, dt)) continue;
+    if (b.spT > 0 && (b.spT -= dt) <= 0) {   // the barracks: a trainee (In Pairs: two; Swordsmen's Yard: a swordsman)
+      const sw = b.ek === 'barracks:b', two = b.ek === 'barracks:a', sz = b.team === 0 ? -1 : 1;
+      b.spT = sw ? 9 : two ? 7 : CARDS[b.card].spawnEvery; b.atkT = S.t;
+      summon(S, b.team, sw ? 'knight' : 'gang', b.lvl, b.x - (two ? 0.22 : 0), b.z + sz * (b.r + 0.35), two ? 2 : 1, b.id);
+    }
+    if (!b.dmg) continue;
     b.cd -= dt;
-    if (b.cd <= 0) { const e = nearestFoe(S, b, b.range, b.minRange); if (e) { b.cd = b.rate; b.atkT = S.t; b.face = Math.atan2(e.x - b.x, e.z - b.z); attack(S, b, e); if (b.perk === 'double') { const e2 = nearestFoe(S, b, b.range, b.minRange, e); if (e2 || b.splash) attack(S, b, e2 || e, b.splash ? 0.6 : 0); } } }
+    if (b.cd <= 0) { const e = nearestFoe(S, b, b.range, b.minRange); if (e) { b.cd = b.rate; b.atkT = S.t; b.face = Math.atan2(e.x - b.x, e.z - b.z); attack(S, b, e); if (b.ek === 'catapult:a' || b.ek === 'watchtower:a') { const e2 = nearestFoe(S, b, b.range, b.minRange, e); if (e2 || b.splash) attack(S, b, e2 || e, b.splash ? 0.6 : 0); } } }
   }
   // towers
   for (const t of S.towers) {
-    if (t.hp <= 0 || !t.awake) continue;
+    if (t.hp <= 0 || !awake(S, t, dt) || !t.awake) continue;
     t.cd -= dt;
     if (t.cd <= 0) { const e = nearestFoe(S, t, t.range, 0); if (e) { t.cd = t.rate; t.atkT = S.t; t.face = Math.atan2(e.x - t.x, e.z - t.z); attack(S, t, e); } }
   }
@@ -269,18 +403,55 @@ export function step(S, dt = STEP) {
   for (const s of S.shots) {
     if (s.done) continue;
     s.age += dt;
-    if (s.age >= s.time) {
-      s.done = true;
-      if (s.splash) for (const e of enemiesIn(S, s.team, s.tx, s.tz, s.splash, s.hitsAir)) hurt(S, e, e.kind ? s.dmg * 0.6 : s.dmg, s.team);
-      else { const e = find(S, s.to); if (e && e.hp > 0) { hurt(S, e, s.dmg, s.team); if (s.stun && !e.structure) e.stun = Math.max(e.stun, s.stun); } }
-    }
+    if (s.age >= s.time) { s.done = true; land(S, s); }
   }
   S.shots = S.shots.filter(s => !s.done);
   S.units = S.units.filter(u => u.hp > 0);
   S.builds = S.builds.filter(b => b.hp > 0);
   if (S.fx.length > 200) S.fx.splice(0, S.fx.length - 200);
 }
+// timers on a unit that run whether it can act or not
+function status(S, u, dt) {
+  if (u.slow > 0) u.slow -= dt;
+  if (u.haste > 0) u.haste -= dt;
+  if (u.wind > 0) u.wind -= dt;
+  if (u.burn) { const b = u.burn; b.t -= dt; b.acc += dt; if (b.t <= 0) u.burn = null; if (b.acc >= 0.5) { b.acc -= 0.5; hurt(S, u, b.dps * 0.5, b.team, null, true); } }
+  if (u.frozen > 0 && alive(u)) thaw(S, u, dt);
+}
+function thaw(S, e, dt) {
+  e.frozen -= dt; if (e.frozen > 0 || !e.shard) return;
+  const s = e.shard; e.shard = null; S.fx.push({ t: S.t, kind: 'shard', x: e.x, z: e.z });
+  hurt(S, e, e.kind ? s.dmg * 0.35 : s.dmg, s.team, null, true);
+}
+// a tower or building this step: false while it is frozen or stunned
+function awake(S, e, dt) {
+  if (e.frozen > 0) thaw(S, e, dt);
+  if (e.hp <= 0) return false;
+  if (e.stun > 0) { e.stun -= dt; return false; }
+  return true;
+}
+// what a unit does besides fighting: the mender's pulse, the lich's servants, the cloud mage's Tailwind
+function passive(S, u, dt) {
+  const c = CARDS[u.card];
+  if (c.heal && (u.healT -= dt) <= 0) {
+    u.healT = c.healEvery; u.n++;
+    const amount = c.heal * levelScale(u.lvl), ward = u.ek === 'mender:b' && u.n % 2 === 0; let did = false;
+    for (const a of S.units) if (a.team === u.team && alive(a) && Math.hypot(a.x - u.x, a.z - u.z) <= c.healR + a.r) {
+      if (a.hp < a.maxHp) { a.hp = Math.min(a.maxHp, a.hp + amount); did = true; }
+      if (ward && a.blocks < 1) { a.blocks = 1; did = true; }                         // Ward
+    }
+    if (u.ek === 'mender:a') for (const t of S.towers) if (t.team === u.team && t.hp > 0 && t.hp < t.maxHp && Math.hypot(t.x - u.x, t.z - u.z) <= 4) { t.hp = Math.min(t.maxHp, t.hp + amount * 0.5); did = true; S.fx.push({ t: S.t, kind: 'heal', x: t.x, z: t.z, r: 0.9 }); }   // Keeper
+    if (did) S.fx.push({ t: S.t, kind: 'heal', x: u.x, z: u.z, r: c.healR, ward });
+  }
+  if (c.summonEvery && (u.sumT -= dt) <= 0) {
+    u.sumT = c.summonEvery;
+    const lord = u.ek === 'lich:a', mine = S.units.reduce((n, o) => n + (o.owner === u.id && o.hp > 0 ? 1 : 0), 0), room = (lord ? 6 : 4) - mine;   // Overlord: two at a time
+    if (room > 0) summon(S, u.team, 'servant', u.lvl, u.x + 0.35, u.z + (u.team === 0 ? -0.5 : 0.5), Math.min(room, lord ? 2 : 1), u.id);
+  }
+  if (u.ek === 'cloudmage:a') for (const a of S.units) if (a.team === u.team && !a.air && alive(a) && Math.hypot(a.x - u.x, a.z - u.z) <= 1.6) a.wind = 0.4;   // Tailwind
+}
 function retarget(S, u, tgt) {
+  if (u.onlyStruct) return !!tgt.structure;
   // keep a unit target while it stays near; drop a far structure when a unit comes close
   if (!tgt.structure && Math.hypot(tgt.x - u.x, tgt.z - u.z) > Math.max(u.range + 1.2, 4.2)) return false;
   if (tgt.structure && u.state !== 'attack') { const near = S.units.some(e => e.team !== u.team && canHit(u, e) && Math.hypot(e.x - u.x, e.z - u.z) < Math.max(u.range + 0.6, 3.5)); if (near) return false; }
@@ -288,24 +459,71 @@ function retarget(S, u, tgt) {
 }
 function nearestFoe(S, a, range, minRange, not = null) {
   let best = null, bd = 1e9;
-  for (const e of S.units) if (e !== not && e.team !== a.team && canHit(a, e)) { const d = Math.hypot(e.x - a.x, e.z - a.z); if (d <= range + e.r && d >= minRange && d < bd) { bd = d; best = e; } }
+  for (const e of S.units) if (e !== not && e.team !== a.team && canHit(a, e) && !(a.kind && e.stealth)) { const d = Math.hypot(e.x - a.x, e.z - a.z); if (d <= range + e.r && d >= minRange && d < bd) { bd = d; best = e; } }   // Shadow: towers do not see him
   for (const e of S.builds) if (e !== not && e.team !== a.team && e.hp > 0) { const d = Math.hypot(e.x - a.x, e.z - a.z); if (d <= range + e.r && d >= minRange && d < bd) { bd = d; best = e; } }
   if (!a.kind) for (const e of S.towers) if (e !== not && e.team !== a.team && e.hp > 0) { const d = Math.hypot(e.x - a.x, e.z - a.z) - e.r; if (d <= range && d >= minRange && d < bd) { bd = d; best = e; } }
   return best;
 }
+// One blow or shot of a unit, building or tower at e. Evolutions and seals that change a hit act here and in land().
 function attack(S, a, e, offset = 0) {
-  const ranged = (a.range || 0) > 1.2;
-  const stun = a.perk === 'stun' ? 0.5 : 0;
-  if (!ranged) { hurt(S, e, a.dmg, a.team); if (stun && !e.structure) e.stun = Math.max(e.stun, stun); S.fx.push({ t: S.t, kind: 'hit', x: e.x, z: e.z }); return; }
+  const ek = a.ek || '', slow = Math.max(a.seal === 'rime' ? 1.5 : 0, ek === 'cloudmage:b' ? 2 : 0);   // Rime; Downpour
+  if (!((a.range || 0) > 1.2)) {
+    let dmg = a.dmg;
+    if (ek === 'prowler:b' && !a.seen.includes(e.id)) { a.seen.push(e.id); dmg *= 3; S.fx.push({ t: S.t, kind: 'crit', x: e.x, z: e.z }); }   // Backstab
+    const slam = charging(a) && e.structure;                                                            // Run-up: the first blow stuns the structure
+    hurt(S, e, dmg, a.team, a);
+    if (slam && e.hp > 0) { e.stun = Math.max(e.stun || 0, 1.5); S.fx.push({ t: S.t, kind: 'slam', x: e.x, z: e.z, r: 1 }); }
+    if (!e.structure && e.hp > 0) { if (ek === 'brute:a') e.stun = Math.max(e.stun, 0.5); if (slow) e.slow = Math.max(e.slow, slow); }   // Stunner
+    const wide = ek === 'brute:b' ? 0.9 : ek === 'sieger:a' ? 1.2 : 0;                                  // Wide Swing; Heavy Hand
+    if (wide) { S.fx.push({ t: S.t, kind: 'swing', x: e.x, z: e.z, r: wide }); for (const o of enemiesIn(S, a.team, e.x, e.z, wide, false)) if (o !== e) hurt(S, o, o.kind ? a.dmg * 0.6 : a.dmg, a.team, a); }
+    S.fx.push({ t: S.t, kind: 'hit', x: e.x, z: e.z });
+    return;
+  }
+  const sh = shoot(S, a, e, offset);
+  sh.slow = slow;
+  if (ek === 'archer:a') sh.burn = a.dmg * 0.6;                                                         // Fire Bolts: 60 % more over 3 s
+  if (ek === 'archer:b') { const e2 = nearestFoe(S, a, a.range, 0, e) || e, s2 = shoot(S, a, e2, 0.15); s2.dmg = a.dmg * 0.6; s2.slow = slow; s2.time += 0.08; }   // Volley
+  if (ek === 'battlemage:a') { const e2 = S.units.filter(o => o !== e && o.team !== a.team && canHit(a, o) && Math.hypot(o.x - e.x, o.z - e.z) <= 2.2).sort((p, q) => Math.hypot(p.x - e.x, p.z - e.z) - Math.hypot(q.x - e.x, q.z - e.z))[0]; if (e2) S.shots.push({ id: S.seq++, team: a.team, from: e.id, src: a.id, to: e2.id, x: e.x, z: e.z, tx: e2.x, tz: e2.z, time: 0.3, age: 0, dmg: a.dmg * 0.5, splash: 0, kind: 'chain' }); }   // Chain
+  if (ek === 'battlemage:b' && ++a.n % 3 === 0) { sh.splash = 1; sh.dmg = a.dmg * 1.5; sh.kind = 'charge'; sh.blast = 1; }   // Overcharge
+  if (ek === 'axe:a') sh.back = true;                                                                   // Boomerang
+  if (ek === 'axe:b') sh.kb = 0.6;                                                                      // Heavy Axes
+  if (ek === 'marksman:a') { sh.pierce = true; const d = Math.hypot(sh.tx - a.x, sh.tz - a.z) || 1; sh.px = sh.tx + (sh.tx - a.x) / d * 1.5; sh.pz = sh.tz + (sh.tz - a.z) / d * 1.5; }   // Piercing
+  if (ek === 'marksman:b') sh.stun = 0.8;                                                               // Stun Bolt
+  if (ek === 'catapult:b') sh.fire = 3;                                                                 // Burning Stones
+}
+function shoot(S, a, e, offset) {
   const tx = e.x + (offset ? (S.rnd() - 0.5) * 2 * offset : 0), tz = e.z + (offset ? (S.rnd() - 0.5) * 2 * offset : 0);
   const d = Math.hypot(tx - a.x, tz - a.z), lob = a.card === 'catapult';
-  S.shots.push({ id: S.seq++, team: a.team, from: a.id, to: e.id, x: a.x, z: a.z, tx, tz, time: d / (lob ? 5 : 10) + 0.05, age: 0, dmg: a.dmg, splash: a.splash || 0, hitsAir: !!a.hitsAir, lob, kind: a.kind ? 'tower' : (a.card || 'unit'), stun });
-  if (a.perk === 'chain') { const e2 = nearestFoe(S, e, 2.2, 0.01, e); if (e2 && e2.team !== a.team) S.shots.push({ id: S.seq++, team: a.team, from: e.id, to: e2.id, x: e.x, z: e.z, tx: e2.x, tz: e2.z, time: 0.3, age: 0, dmg: a.dmg * 0.5, splash: 0, kind: 'chain' }); }
+  const sh = { id: S.seq++, team: a.team, from: a.id, src: a.id, to: e.id, x: a.x, z: a.z, tx, tz, time: d / (lob ? 5 : 10) + 0.05, age: 0, dmg: a.dmg, splash: a.splash || 0, hitsAir: !!a.hitsAir, lob, kind: a.kind ? 'tower' : (a.card || 'unit'), stun: 0, slow: 0 };
+  S.shots.push(sh); return sh;
 }
+// a shot arrives
+function land(S, s) {
+  const src = find(S, s.src), near = [];
+  const strike = (e, dmg) => {
+    hurt(S, e, e.kind && (s.splash || s.pierce) ? dmg * 0.6 : dmg, s.team, src);
+    if (e.structure || e.hp <= 0) return;
+    if (s.stun) e.stun = Math.max(e.stun, s.stun);
+    if (s.slow) e.slow = Math.max(e.slow, s.slow);
+    if (s.burn) e.burn = { t: 3, acc: 0, dps: s.burn / 3, team: s.team };
+    if (s.kb && e.maxHp < 1000 && e.deployT <= 0) { const d = Math.hypot(e.x - s.x, e.z - s.z) || 1; e.kb = { vx: (e.x - s.x) / d * s.kb / 0.25, vz: (e.z - s.z) / d * s.kb / 0.25, t: 0.25 }; }
+  };
+  if (s.pierce) { for (const e of enemiesIn(S, s.team, (s.x + s.px) / 2, (s.z + s.pz) / 2, Math.hypot(s.px - s.x, s.pz - s.z) / 2, s.hitsAir)) if (segDist(e.x, e.z, s.x, s.z, s.px, s.pz) <= 0.4 + e.r) near.push(e); S.fx.push({ t: S.t, kind: 'pierce', x: s.x, z: s.z, tx: s.px, tz: s.pz }); }
+  else if (s.splash) near.push(...enemiesIn(S, s.team, s.tx, s.tz, s.splash, s.hitsAir));
+  else { const e = find(S, s.to); if (e && alive(e)) near.push(e); }
+  for (const e of near) strike(e, s.dmg);
+  if (s.blast) S.fx.push({ t: S.t, kind: 'blast', x: s.tx, z: s.tz, r: s.splash });
+  if (s.fire) S.zones.push({ id: S.seq++, kind: 'fire', team: s.team, x: s.tx, z: s.tz, r: 0.9, t: s.fire, acc: 0, dps: s.dmg * 0.3 });
+  if (s.back && src && alive(src)) {   // the axe flies home through whoever stands on its way
+    for (const e of enemiesIn(S, s.team, (s.tx + src.x) / 2, (s.tz + src.z) / 2, Math.hypot(src.x - s.tx, src.z - s.tz) / 2, false)) if (segDist(e.x, e.z, s.tx, s.tz, src.x, src.z) <= 0.45 + e.r) hurt(S, e, e.kind ? s.dmg * 0.3 : s.dmg * 0.5, s.team, src);
+    S.shots.push({ id: S.seq++, team: s.team, from: 0, src: 0, to: src.id, x: s.tx, z: s.tz, tx: src.x, tz: src.z, time: Math.hypot(src.x - s.tx, src.z - s.tz) / 9 + 0.05, age: 0, dmg: 0, splash: 0, kind: 'axe', home: true });
+  }
+}
+function segDist(px, pz, ax, az, bx, bz) { const dx = bx - ax, dz = bz - az, l = dx * dx + dz * dz || 1, k = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l)); return Math.hypot(px - ax - dx * k, pz - az - dz * k); }
 function separate(S) {
   const us = S.units;
   for (let i = 0; i < us.length; i++) for (let j = i + 1; j < us.length; j++) {
-    const a = us[i], b = us[j]; if (a.air !== b.air) continue;
+    const a = us[i], b = us[j]; if (a.air !== b.air || a.down > 0 || b.down > 0) continue;
     const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz), m = (a.r + b.r) * 0.85;
     if (d > 0 && d < m) { const p = (m - d) / 2, nx = dx / d, nz = dz / d; a.x -= nx * p; a.z -= nz * p; b.x += nx * p; b.z += nz * p; }
   }
@@ -318,6 +536,5 @@ function tieBreak(S) {
 }
 
 // helpers for the view and the AI
-export const alive = (S, team) => ({ units: S.units.filter(u => u.team === team), towers: S.towers.filter(t => t.team === team && t.hp > 0), builds: S.builds.filter(b => b.team === team) });
 export const nextCard = (S, team) => S.queue[team][0];
 export function run(S, seconds, onStep) { const n = Math.round(seconds / STEP); for (let i = 0; i < n && !S.over; i++) { if (onStep) onStep(S); step(S); } }

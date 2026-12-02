@@ -20,22 +20,32 @@ import * as THREE from 'three';
 import { GLTFLoader } from './vendor/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from './vendor/jsm/utils/SkeletonUtils.js';
 import { mergeGeometries } from './vendor/jsm/utils/BufferGeometryUtils.js';
-import { CARDS, BRIDGES, TOWERS, RIVER, STEP, zoneOk } from './core.js';
+import { CARDS, BRIDGES, TOWERS, RIVER, STEP, DOWN_TIME, zoneOk, charging } from './core.js';
 
 const PAL = { grass: '#6cc844', path: '#e2cf9a', pathEdge: '#a8925f', water: '#3f9ae0', waterDeep: '#2a6ab8', blue: '#3a80f0', red: '#f04838', outline: '#2a1a10' };
 const US = 0.75;                                           // unit size (the owner found them too big)
 const BS = 0.83;                                           // building size
-const CHAR = { knight: 'knight', shield: 'knight', brute: 'barbarian', axe: 'barbarian', cloudmage: 'mage', battlemage: 'mage', archer: 'rogue_hooded', gang: 'rogue' };
-const SCALE = { knight: 0.5, shield: 0.55, brute: 0.6, axe: 0.55, cloudmage: 0.45, battlemage: 0.5, archer: 0.5, gang: 0.4 };
+const CHAR = { knight: 'knight', shield: 'knight', brute: 'barbarian', axe: 'barbarian', sieger: 'barbarian', cloudmage: 'mage', battlemage: 'mage', mender: 'mage', archer: 'rogue_hooded', prowler: 'rogue_hooded', gang: 'rogue', marksman: 'rogue', lich: 'skeleton_mage', revenant: 'skeleton_warrior', servant: 'skeleton_minion' };
+const SCALE = { knight: 0.5, shield: 0.55, brute: 0.6, axe: 0.55, sieger: 0.7, cloudmage: 0.45, battlemage: 0.5, mender: 0.46, archer: 0.5, prowler: 0.47, gang: 0.4, marksman: 0.52, lich: 0.53, revenant: 0.5, servant: 0.36 };
 const SHOW = {
-  knight: ['1H_Sword', 'Badge_Shield'], shield: ['1H_Sword', 'Rectangle_Shield'], brute: ['1H_Axe', 'Barbarian_Round_Shield'], axe: ['1H_Axe'],
-  cloudmage: ['1H_Wand'], battlemage: ['2H_Staff'], archer: ['1H_Crossbow'], gang: ['Knife'],
+  knight: ['1H_Sword', 'Badge_Shield'], shield: ['1H_Sword', 'Rectangle_Shield'], brute: ['1H_Axe', 'Barbarian_Round_Shield'], axe: ['1H_Axe'], sieger: ['2H_Axe'],
+  cloudmage: ['1H_Wand'], battlemage: ['2H_Staff'], mender: ['Spellbook_open'], archer: ['1H_Crossbow'], prowler: ['Knife', 'Knife_Offhand'], gang: ['Knife'], marksman: ['2H_Crossbow'],
 };
-const BODY = /_(ArmLeft|ArmRight|Body|Head|Head_Hooded|LegLeft|LegRight|Cape|Helmet|Hat|Hood)$/;
+// the skeletons come with empty hands: their things are separate files, hung on the hand slots before the merge
+const HOLD = { lich: [['Skeleton_Staff', 'handslotr']], revenant: [['Skeleton_Blade', 'handslotr'], ['Skeleton_Shield_Large_A', 'handslotl']], servant: [['Skeleton_Blade', 'handslotr']] };
+// cards that share a model with another are told apart by size, by what they hold and by a tint of the whole figure
+const TINT = { mender: '#e4ffe6', prowler: '#9c9cc0', sieger: '#ffdcb8', marksman: '#ffeec0' };
+const GLOW = { mender: 0.2 };                              // a figure lit from within: the mender is the pale one among the mages
+const BODY = /_(ArmLeft|ArmRight|Body|Head|Head_Hooded|LegLeft|LegRight|Cape|Helmet|Hat|Hood|Skull|Jaw|Eyes|Cloak)$/;
 // attack clip and the moment of impact in it (seconds): from the weapon wrist's speed through the clip —
 // the end of the swing (chop, slice), the release (throw), the end of the thrust (wand), the recoil (crossbow)
-const ATTACK = { knight: ['1H_Melee_Attack_Slice_Diagonal', 0.40], shield: ['1H_Melee_Attack_Chop', 0.60], brute: ['1H_Melee_Attack_Chop', 0.60], axe: ['Throw', 0.68], cloudmage: ['Spellcast_Shoot', 0.30], battlemage: ['Spellcast_Shoot', 0.30], archer: ['1H_Ranged_Shoot', 0.32], gang: ['1H_Melee_Attack_Chop', 0.60] };
-const BUILD = { catapult: 'building_tower_catapult', watchtower: 'building_tower_B' };
+const ATTACK = {
+  knight: ['1H_Melee_Attack_Slice_Diagonal', 0.40], shield: ['1H_Melee_Attack_Chop', 0.60], brute: ['1H_Melee_Attack_Chop', 0.60], axe: ['Throw', 0.68], cloudmage: ['Spellcast_Shoot', 0.30], battlemage: ['Spellcast_Shoot', 0.30], archer: ['1H_Ranged_Shoot', 0.32], gang: ['1H_Melee_Attack_Chop', 0.60],
+  sieger: ['2H_Melee_Attack_Chop', 0.85], mender: ['Spellcast_Shoot', 0.30], lich: ['Spellcast_Shoot', 0.30], revenant: ['1H_Melee_Attack_Slice_Diagonal', 0.40], servant: ['1H_Melee_Attack_Chop', 0.60], marksman: ['2H_Ranged_Shoot', 0.32], prowler: ['Dualwield_Melee_Attack_Chop', 0.88],
+};
+const BUILD = { catapult: 'building_tower_catapult', watchtower: 'building_tower_B', barracks: 'building_barracks' };
+const BSCALE = { catapult: 0.85, watchtower: 0.8, barracks: 0.95 };
+const INST = 96;                                           // most ground decals / status rings of one kind at once
 const RUN_SPEED = 2.6, WALK_SPEED = 1.15;                   // world units a second at which the clips' feet match (at model scale 0.5)
 
 export async function createView(host, { onProgress } = {}) {
@@ -118,13 +128,14 @@ export async function createView(host, { onProgress } = {}) {
   // ---------- loading ----------
   const loader = new GLTFLoader(); const gl = {};
   const charFiles = [...new Set(Object.values(CHAR))].map(f => `chars/${f}.glb`);
-  const kit = ['building_tower_A_blue', 'building_tower_A_red', 'building_castle_blue', 'building_castle_red', 'building_tower_catapult_blue', 'building_tower_catapult_red', 'building_tower_B_blue', 'building_tower_B_red', 'building_bridge_B', 'trees_A_medium', 'trees_B_medium', 'tree_single_A', 'tree_single_B', 'rock_single_A', 'cloud_small', 'waterlily_B', 'barrel', 'crate_A_big', 'crate_B_small', 'crate_long_A', 'sack', 'weaponrack'].map(n => `kit/${n}.gltf`);
-  const all = ['chars/anims.glb', ...charFiles, ...kit]; let done = 0;
+  const kit = ['building_tower_A_blue', 'building_tower_A_red', 'building_castle_blue', 'building_castle_red', 'building_tower_catapult_blue', 'building_tower_catapult_red', 'building_tower_B_blue', 'building_tower_B_red', 'building_barracks_blue', 'building_barracks_red', 'building_bridge_B', 'trees_A_medium', 'trees_B_medium', 'tree_single_A', 'tree_single_B', 'rock_single_A', 'cloud_small', 'waterlily_B', 'barrel', 'crate_A_big', 'crate_B_small', 'crate_long_A', 'sack', 'weaponrack'].map(n => `kit/${n}.gltf`);
+  const held = [...new Set(Object.values(HOLD).flat().map(h => h[0]))].map(n => `skel/${n}.gltf`);
+  const all = ['chars/anims.glb', ...charFiles, ...held, ...kit]; let done = 0;
   const T0 = performance.now(), tl = (n) => { (window.__loadT = window.__loadT || []).push([n, Math.round(performance.now() - T0)]); };
   const progress = (k) => onProgress && onProgress(k);
   await Promise.all(all.map(f => new Promise((res, rej) => loader.load(`assets/${f}`, g => { gl[f] = g; done++; progress(done / all.length * 0.6); res(); }, undefined, rej))));
   tl('files');
-  const clips = gl['chars/anims.glb'].animations;
+  const clips = [...gl['chars/anims.glb'].animations, ...gl['chars/skeleton_warrior.glb'].animations];   // the second file brings the clips only it has
   const clip = (n) => clips.find(c => c.name === n);
   const kitObj = (n, opts) => prep(gl[`kit/${n}.gltf`].scene.clone(true), opts);
   // a kit model with its parts merged by material, plus one outline each: towers and buildings in 2–4 draws, not 8–14.
@@ -145,9 +156,10 @@ export async function createView(host, { onProgress } = {}) {
   const m4 = new THREE.Matrix4();
   function mergedCharacter(card, team) {
     const src = SkeletonUtils.clone(gl[`chars/${CHAR[card]}.glb`].scene);
+    for (const [file, slot] of HOLD[card] || []) { let bone = null; src.traverse(o => { if (o.isBone && o.name.replace(/[._]/g, '') === slot) bone = o; }); const w = gl[`skel/${file}.gltf`].scene.clone(true); w.traverse(o => { o.userData.held = true; }); bone.add(w); }
     src.updateMatrixWorld(true);
     const keep = SHOW[card] || [], body = [], rigid = [];
-    src.traverse(o => { if (!o.isMesh) return; if (o.isSkinnedMesh) { if (BODY.test(o.name)) body.push(o); } else if (BODY.test(o.name) || keep.includes(o.name)) rigid.push(o); });
+    src.traverse(o => { if (!o.isMesh) return; if (o.isSkinnedMesh) { if (BODY.test(o.name)) body.push(o); } else if (BODY.test(o.name) || keep.includes(o.name) || o.userData.held) rigid.push(o); });
     const base = body[0], skel = base.skeleton, inv = new THREE.Matrix4().copy(base.matrixWorld).invert();
     const geos = [];
     for (const b of body) { const g = b.geometry.clone(); m4.multiplyMatrices(inv, b.matrixWorld); g.applyMatrix4(m4); geos.push(strip(g)); }
@@ -231,40 +243,48 @@ export async function createView(host, { onProgress } = {}) {
   const blobGeo = new THREE.PlaneGeometry(1, 1); blobGeo.rotateX(-Math.PI / 2);
   // the ground decal under a unit — soft shadow, team ring, gold ring at level 3 — one textured quad (one draw)
   const decalMats = {};
-  const decalMat = (team, gold, air) => {
-    const key = team + ':' + gold + ':' + air; if (decalMats[key]) return decalMats[key];
+  const decalMat = (team, ring, air) => {   // ring: '' | 's' silver (level 2) | 'g' gold (level 3)
+    const key = team + ':' + ring + ':' + air; if (decalMats[key]) return decalMats[key];
     const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
     const g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, 'rgba(0,0,0,.5)'); g.addColorStop(0.6, 'rgba(0,0,0,.28)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128);
-    if (!air) { x.lineWidth = 9; x.strokeStyle = team === 0 ? PAL.blue : PAL.red; x.beginPath(); x.arc(64, 64, 34, 0, 7); x.stroke(); if (gold) { x.lineWidth = 5; x.strokeStyle = '#f2c12e'; x.beginPath(); x.arc(64, 64, 45, 0, 7); x.stroke(); } }
+    if (!air) { x.lineWidth = 9; x.strokeStyle = team === 0 ? PAL.blue : PAL.red; x.beginPath(); x.arc(64, 64, 34, 0, 7); x.stroke(); if (ring) { x.lineWidth = 5; x.strokeStyle = ring === 'g' ? '#f2c12e' : '#e8eef6'; x.beginPath(); x.arc(64, 64, 45, 0, 7); x.stroke(); } }
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
     return (decalMats[key] = new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false }));
   };
   const decalInst = {};
-  for (const [k, team, gold, air] of [['0', 0, false, false], ['1', 1, false, false], ['0g', 0, true, false], ['1g', 1, true, false], ['a', 0, false, true]]) { const m = new THREE.InstancedMesh(blobGeo, decalMat(team, gold, air), 64); m.count = 0; m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.renderOrder = -1; arena.add(m); decalInst[k] = m; }
+  for (const [k, team, ring, air] of [['0', 0, '', false], ['1', 1, '', false], ['0s', 0, 's', false], ['1s', 1, 's', false], ['0g', 0, 'g', false], ['1g', 1, 'g', false], ['a', 0, '', true]]) { const m = new THREE.InstancedMesh(blobGeo, decalMat(team, ring, air), INST); m.count = 0; m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.renderOrder = -1; arena.add(m); decalInst[k] = m; }
   const dObj = new THREE.Object3D();
+  // status rings round a unit's feet — a shield (cyan), speed (yellow), a challenge (red): one instanced mesh, coloured per ring
+  const ST = { shield: new THREE.Color('#6fe0ff'), fast: new THREE.Color('#ffd23c'), taunt: new THREE.Color('#ff5340'), ice: new THREE.Color('#dff4ff') };
+  const statusGeo = new THREE.RingGeometry(0.86, 1, 30); statusGeo.rotateX(-Math.PI / 2);
+  const statusInst = new THREE.InstancedMesh(statusGeo, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.95, depthWrite: false }), INST);
+  statusInst.count = 0; statusInst.frustumCulled = false; statusInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage); statusInst.setColorAt(0, ST.shield); arena.add(statusInst);
+  // a unit's state as a look: [colour the figure is multiplied by, glow added] — frozen, slowed, unseen
+  const LOOK = { ice: [new THREE.Color('#8fd0ff'), new THREE.Color(0.1, 0.3, 0.55)], chill: [new THREE.Color('#c4dcff'), new THREE.Color(0, 0.1, 0.32)], dark: [new THREE.Color('#55556a'), new THREE.Color(0, 0, 0)], burn: [new THREE.Color('#ffd0a0'), new THREE.Color(0.42, 0.14, 0)] };
   const unitPool = new Map();
   function newUnitEntity(card, teamIdx) {
     const model = SkeletonUtils.clone(charTemplates[card + ':' + (teamIdx === 0 ? 'blue' : 'red')]);
     let body = null; model.traverse(o => { if (o.isSkinnedMesh) { o.frustumCulled = false; if (o.name === 'body') body = o; } });
     body.material = body.material.clone(); body.material.emissive = new THREE.Color('#000');   // own copy for the hit flash, same program
     const g = new THREE.Group(); g.add(model);
-    const blob = new THREE.Mesh(blobGeo, decalMat(teamIdx, false, !!CARDS[card].air)); blob.position.y = 0.03; blob.visible = false; g.add(blob);   // shown only on ghosts and portraits: in a fight the decals are instanced
+    const blob = new THREE.Mesh(blobGeo, decalMat(teamIdx, '', !!CARDS[card].air)); blob.position.y = 0.03; blob.visible = false; g.add(blob);   // shown only on ghosts and portraits: in a fight the decals are instanced
     let cloud = null;
     if (CARDS[card].air) { cloud = kitObj('cloud_small', { outline: 0.03, shadow: false }); cloud.scale.setScalar(0.42 * US); cloud.position.y = 1.2 * US; g.add(cloud); }
     const mixer = new THREE.AnimationMixer(model), acts = {};
-    for (const n of ['Idle', 'Running_A', 'Walking_A', ATTACK[card][0], 'Death_A']) acts[n] = mixer.clipAction(clip(n));
+    for (const n of ['Idle', 'Running_A', 'Walking_A', ATTACK[card][0], 'Death_A', ...(CARDS[card].revives ? ['Death_C_Skeletons', 'Death_C_Skeletons_Resurrect'] : [])]) acts[n] = mixer.clipAction(clip(n));
+    for (const n of ['Death_C_Skeletons', 'Death_C_Skeletons_Resurrect']) if (acts[n]) { acts[n].setLoop(THREE.LoopOnce, 1); acts[n].clampWhenFinished = true; }
     const atk = acts[ATTACK[card][0]]; atk.setLoop(THREE.LoopOnce, 1); atk.clampWhenFinished = false;
     acts.Death_A.setLoop(THREE.LoopOnce, 1); acts.Death_A.clampWhenFinished = true;
     g.visible = false; arena.add(g);
-    return { kind: 'unit', key: card + ':' + teamIdx, card, team: teamIdx, obj: g, model, body, blob, cloud, mixer, acts, air: !!cloud };
+    return { kind: 'unit', key: card + ':' + teamIdx, card, team: teamIdx, obj: g, model, body, blob, cloud, mixer, acts, air: !!cloud, base: new THREE.Color(TINT[card] || '#ffffff'), glow: GLOW[card] || 0, em: new THREE.Color(0, 0, 0) };   // em: the glow the figure rests at (its own and its state's)
   }
   function takeUnit(u) {
     const key = u.card + ':' + u.team, list = unitPool.get(key) || unitPool.set(key, []).get(key);
     const e = list.pop() || newUnitEntity(u.card, u.team);
     const s = SCALE[u.card] * US * (u.lvl >= 3 ? 1.08 : 1);
     e.model.scale.setScalar(s); e.model.position.y = e.air ? 1.62 * US : 0;
-    e.decal = (e.air ? 'a' : u.team + (u.lvl >= 3 ? 'g' : '')); e.decalS = e.air ? 0.55 : 0.75 * Math.max(1, s / 0.375);
-    e.obj.visible = true; e.obj.scale.setScalar(1); e.body.material.emissive.setRGB(0, 0, 0);
+    e.decal = (e.air ? 'a' : u.team + (u.lvl >= 3 ? 'g' : u.lvl === 2 ? 's' : '')); e.decalS = e.air ? 0.55 : 0.75 * Math.max(1, s / 0.375);
+    e.obj.visible = true; e.obj.scale.setScalar(1); e.em.setScalar(e.glow); e.body.material.emissive.copy(e.em); e.body.material.color.copy(e.base); e.tint = ''; e.downOn = false; e.fxT = 0;
     for (const a of Object.values(e.acts)) a.stop();
     for (const n of ['Idle', 'Running_A', 'Walking_A']) { e.acts[n].reset().play(); e.acts[n].setEffectiveWeight(n === 'Idle' ? 1 : 0); }
     e.mixer.update(Math.random() * 0.5);
@@ -276,7 +296,7 @@ export async function createView(host, { onProgress } = {}) {
   function takeBuilding(b) {
     const col = b.team === 0 ? 'blue' : 'red', key = b.card + ':' + col, list = buildPool.get(key) || buildPool.set(key, []).get(key);
     let e = list.pop();
-    if (!e) { const o = kitMerged(`${BUILD[b.card]}_${col}`); const s = (b.card === 'catapult' ? 0.85 : 0.8) * BS; o.scale.setScalar(s); arena.add(o); o.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(o); e = { kind: 'build', key, obj: o, s, top: bb.max.y - bb.min.y }; }
+    if (!e) { const o = kitMerged(`${BUILD[b.card]}_${col}`); const s = BSCALE[b.card] * BS; o.scale.setScalar(s); arena.add(o); o.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(o); e = { kind: 'build', key, obj: o, s, top: bb.max.y - bb.min.y }; }
     e.obj.visible = true; e.obj.position.set(b.x, 0, b.z); e.obj.rotation.y = b.team === 1 ? Math.PI : 0; e.obj.scale.setScalar(e.s * 0.3);
     Object.assign(e, { id: b.id, deploy: 0.4, atkT: b.atkT ?? -9, recoil: 0, b });
     shadowsDirty(); return e;
@@ -292,7 +312,9 @@ export async function createView(host, { onProgress } = {}) {
   for (const k of ['arrow', 'stone', 'orb', 'axe']) shotInst[k] = inst(shotGeo[k], shotMat[k]);
   const trailInst = inst(shotGeo.trail, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.5, depthWrite: false })); trailInst.setColorAt(0, new THREE.Color('#fff'));
   const shotBlobInst = inst(blobGeo, blobMat);
-  const shotKind = (s) => (s.lob ? 'stone' : s.kind === 'cloudmage' || s.kind === 'battlemage' || s.kind === 'chain' ? 'orb' : s.kind === 'axe' ? 'axe' : 'arrow');
+  const ORBS = ['cloudmage', 'battlemage', 'chain', 'charge', 'mender', 'lich'];
+  const shotKind = (s) => (s.lob ? 'stone' : ORBS.includes(s.kind) ? 'orb' : s.kind === 'axe' ? 'axe' : 'arrow');
+  const shotSize = (s) => (s.kind === 'charge' ? 2 : s.kind === 'marksman' ? 1.7 : s.kind === 'lich' ? 1.25 : 1);
   const so = new THREE.Object3D(), trailCol = { arrow: new THREE.Color('#ffffff'), orb: new THREE.Color('#b48cff'), axe: new THREE.Color('#ffffff'), stone: new THREE.Color('#e8e2d6') };
 
   // effects: pooled pieces (rings, discs, sparks, puffs, stars)
@@ -333,14 +355,15 @@ export async function createView(host, { onProgress } = {}) {
     const m = list.pop() || (() => { const n = new THREE.Mesh(geo, mat.clone()); n.userData.key = key; n.userData.base = mat.opacity; arena.add(n); return n; })();
     m.visible = true; m.position.set(0, 0, 0); m.rotation.set(0, 0, 0); m.scale.setScalar(1); m.material.opacity = m.userData.base; return m;
   }
-  const addPiece = (m, o) => { if (pieces.length >= 16) { const old = pieces.shift(); freePiece(old); } pieces.push({ m, t: 0, ...o }); };
+  const addPiece = (m, o) => { if (pieces.length >= 40) { const old = pieces.shift(); freePiece(old); } pieces.push({ m, t: 0, ...o }); };
   const freePiece = (p) => { p.m.visible = false; piecePool.get(p.m.userData.key).push(p.m); };
   const P_PUFF = new Particles(puffGeo, new THREE.MeshToonMaterial({ color: '#e8e2d6', gradientMap: ramp }), 160);
   const P_DUST = new Particles(puffGeo, new THREE.MeshToonMaterial({ color: '#d8c8a8', gradientMap: ramp }), 160);
   const P_SMOKE = new Particles(puffGeo, new THREE.MeshToonMaterial({ color: '#6a6a70', gradientMap: ramp }), 80);
   const P_SPARK = new Particles(sparkGeo, new THREE.MeshBasicMaterial({ color: '#ffffff' }), 200);
   const P_STAR = new Particles(starGeo, new THREE.MeshBasicMaterial({ color: '#ffffff' }), 60);
-  const PARTS = [P_PUFF, P_DUST, P_SMOKE, P_SPARK, P_STAR];
+  const P_FIRE = new Particles(puffGeo, new THREE.MeshBasicMaterial({ color: '#ffa030' }), 80);
+  const PARTS = [P_PUFF, P_DUST, P_SMOKE, P_SPARK, P_STAR, P_FIRE];
   const puffMat = P_PUFF, dustMat = P_DUST, smokeMat = P_SMOKE;
   function puffs(x, y, z, n, size, sys = P_PUFF, spread = 0.5, rise = 0.8, life = 0.9) {
     for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2 + Math.random(), r = spread * Math.random(); sys.add({ x: x + Math.cos(a) * r, y: y + Math.random() * 0.3, z: z + Math.sin(a) * r, size: size * (0.6 + Math.random() * 0.6), life: life * (0.8 + Math.random() * 0.4), vx: Math.cos(a) * spread, vz: Math.sin(a) * spread, vy: rise, grow: 0.9 }); }
@@ -361,6 +384,26 @@ export async function createView(host, { onProgress } = {}) {
     discFx(x, z, r, '#9aff9a', 1.0); ringFx(x, z, r, '#7aff8a', 0.9, 0.3, 1.05);
     for (let i = 0; i < 10; i++) { const a = Math.random() * Math.PI * 2, d = Math.random() * r; P_SPARK.add({ x: x + Math.cos(a) * d, y: 0.2, z: z + Math.sin(a) * d, size: 1.2, color: '#c8ffc8', life: 0.9, vy: 1.6, spin: 4 }); }
   }
+  const ICY = '#bfe9ff', FIRE = '#ff8a2a', LIFE = '#7aff8a';
+  function coldsnapFx(x, z, r, life = 3) {
+    discFx(x, z, r, ICY, life); ringFx(x, z, r, '#eaf8ff', 0.7, 0.2, 1.05);
+    for (let i = 0; i < 12; i++) { const a = Math.random() * Math.PI * 2, d = Math.random() * r; P_SPARK.add({ x: x + Math.cos(a) * d, y: 1.6 + Math.random(), z: z + Math.sin(a) * d, size: 1.3, color: '#eaf8ff', life: 0.7, vy: -2.2, spin: 6 }); }
+  }
+  function blastFx(x, z, r) { ringFx(x, z, r, FIRE, 0.5, 0.2, 1.1); discFx(x, z, r * 0.8, '#ffd27a', 0.35); puffs(x, 0.3, z, 7, 0.24, P_FIRE, r * 0.7, 0.9, 0.55); puffs(x, 0.4, z, 4, 0.2, smokeMat, r * 0.5, 1.2, 0.9); sparks(x, 0.5, z, '#ffc060', 9); shake = Math.max(shake, 0.14); }
+  function rise(x, y, z, color, n = 5, spread = 0.3) { for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, d = Math.random() * spread; P_SPARK.add({ x: x + Math.cos(a) * d, y: y + Math.random() * 0.3, z: z + Math.sin(a) * d, size: 1.6, color, life: 0.7, vy: 1.5, spin: 4 }); } }
+  // burning and icy ground: a disc that lives as long as the sim's zone does, with sparks rising from it
+  const zoneFx = new Map();
+  function syncZones(S, dt) {
+    const seen = new Set();
+    for (const zn of S.zones) {
+      seen.add(zn.id); let f = zoneFx.get(zn.id);
+      if (!f) { const fire = zn.kind === 'fire', m = piece(discGeo, fxMat('zone' + zn.kind, fire ? FIRE : ICY, fire ? 0.55 : 0.5)); m.position.set(zn.x, 0.05, zn.z); m.scale.setScalar(zn.r); f = { m, t: 0 }; zoneFx.set(zn.id, f); }
+      f.m.material.opacity = f.m.userData.base * Math.min(1, zn.t * 2) * (0.8 + 0.2 * Math.sin(now * 9));
+      if (dt > 0 && zn.kind === 'fire' && Math.random() < dt * 5) puffs(zn.x + (Math.random() - 0.5) * zn.r, 0.15, zn.z + (Math.random() - 0.5) * zn.r, 1, 0.13, P_FIRE, 0.1, 1.1, 0.5);
+      if (dt > 0 && (f.t -= dt) <= 0) { f.t = 0.09; const a = Math.random() * Math.PI * 2, d = Math.random() * zn.r; P_SPARK.add({ x: zn.x + Math.cos(a) * d, y: 0.1, z: zn.z + Math.sin(a) * d, size: 1.2, color: zn.kind === 'fire' ? (Math.random() < 0.5 ? '#ffd060' : '#ff7a2a') : '#eaf8ff', life: 0.6, vy: zn.kind === 'fire' ? 1.8 : 0.5, spin: 5 }); }
+    }
+    for (const [id, f] of zoneFx) if (!seen.has(id)) { freePiece(f); zoneFx.delete(id); }
+  }
   let shake = 0;
 
   // ---------- placement ghost + zone ----------
@@ -368,7 +411,7 @@ export async function createView(host, { onProgress } = {}) {
   const zoneTextures = new Map(); let zoneKey = '';
   function drawZone(S, card) {
     // the zone depends on the towers standing, the relics and the buildings on the field (their circles are blocked)
-    const key = card + ':' + S.towers.map(t => (t.hp > 0 ? 1 : 0)).join('') + S.relics[0].join() + ':' + S.builds.map(b => b.x.toFixed(2) + ',' + b.z.toFixed(2)).join(';'); if (key === zoneKey) return; zoneKey = key;
+    const key = card.id + (card.seal === 'drop' ? '+drop' : '') + ':' + S.towers.map(t => (t.hp > 0 ? 1 : 0)).join('') + S.relics[0].join() + ':' + S.builds.map(b => b.x.toFixed(2) + ',' + b.z.toFixed(2)).join(';'); if (key === zoneKey) return; zoneKey = key;
     if (!zoneTextures.has(key)) {
       if (zoneTextures.size >= 24) { for (const [k, t] of zoneTextures) if (zone.material.map !== t) { t.dispose(); zoneTextures.delete(k); } }
       const cv = document.createElement('canvas'); cv.width = 92; cv.height = 168; const c = cv.getContext('2d');
@@ -382,15 +425,16 @@ export async function createView(host, { onProgress } = {}) {
   function ghostFor(card) {
     if (ghosts.has(card)) return ghosts.get(card);
     const c = CARDS[card]; let g;
-    if (c.kind === 'spell') { g = new THREE.Group(); const ring = new THREE.Mesh(ringFxGeo, new THREE.MeshBasicMaterial({ color: card === 'starfall' ? '#ffe680' : '#7aff8a', transparent: true, opacity: 0.9, depthWrite: false })); ring.scale.setScalar(c.radius); g.add(ring); arena.add(g); }
-    else if (c.kind === 'building') { g = kitObj(`${BUILD[card]}_blue`, { outline: 0 }); g.scale.setScalar((card === 'catapult' ? 0.85 : 0.8) * BS); g.traverse(o => { if (o.isMesh) { o.material = ghostOf(o.material); o.castShadow = false; } }); arena.add(g); }
+    if (c.kind === 'spell') { g = new THREE.Group(); const ring = new THREE.Mesh(ringFxGeo, new THREE.MeshBasicMaterial({ color: card === 'starfall' ? '#ffe680' : card === 'coldsnap' ? ICY : '#7aff8a', transparent: true, opacity: 0.9, depthWrite: false })); ring.scale.setScalar(c.radius); g.add(ring); arena.add(g); }
+    else if (c.kind === 'building') { g = kitObj(`${BUILD[card]}_blue`, { outline: 0 }); g.scale.setScalar(BSCALE[card] * BS); g.traverse(o => { if (o.isMesh) { o.material = ghostOf(o.material); o.castShadow = false; } }); arena.add(g); }
     // the unit ghost's ground disc gets its own material copy: the ghost fades it, the field's decals must not fade
-    else { const e = newUnitEntity(card, 0); g = e.obj; e.blob.material = decalMat(0, false, !!e.air).clone(); e.blob.visible = true; e.model.scale.setScalar(SCALE[card] * US); if (e.air) e.model.position.y = 1.62 * US; e.acts.Idle.play(); e.mixer.update(0.2); e.model.traverse(o => { if (o.isMesh && !o.userData.outline) o.material = ghostOf(o.material); if (o.userData.outline) o.visible = false; }); }
+    else { const e = newUnitEntity(card, 0); g = e.obj; e.blob.material = decalMat(0, '', !!e.air).clone(); e.blob.visible = true; e.model.scale.setScalar(SCALE[card] * US); if (e.air) e.model.position.y = 1.62 * US; e.acts.Idle.play(); e.mixer.update(0.2); e.model.traverse(o => { if (o.isMesh && !o.userData.outline) o.material = ghostOf(o.material); if (o.userData.outline) o.visible = false; }); }
     g.visible = false; ghosts.set(card, g); return g;
   }
-  function setGhost(S, card, x, z, ok) {
+  function setGhost(S, card, x, z, ok) {   // card: the hand card (its seal can widen the zone) or just an id
     if (!card) { if (ghost) ghost.visible = false; ghost = null; zone.visible = false; return; }
-    const c = CARDS[card], g = ghostFor(card);
+    if (typeof card === 'string') card = { id: card };
+    const c = CARDS[card.id], g = ghostFor(card.id);
     if (ghost && ghost !== g) ghost.visible = false; ghost = g; g.visible = true;
     if (c.kind !== 'spell') { zone.visible = true; drawZone(S, card); } else zone.visible = false;
     g.position.set(x, c.kind === 'spell' ? 0.07 : deckY(x, z), z);
@@ -425,15 +469,32 @@ export async function createView(host, { onProgress } = {}) {
   const turnTo = (a, b, k, max) => { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; d *= k; return a + Math.max(-max, Math.min(max, d)); };
   function reset(S) {
     lastS = S; lastT = S.t; placeTowers(S);
+    for (const [, f] of zoneFx) freePiece(f); zoneFx.clear(); statusInst.count = 0;
     for (const [, e] of live) e.kind === 'unit' ? releaseUnit(e) : releaseBuilding(e); live.clear();
     for (const e of dying) releaseUnit(e); dying.length = 0;
     for (const k in decalInst) decalInst[k].count = 0;
     lastShot.clear(); for (const k in shotInst) shotInst[k].count = 0; trailInst.count = 0; shotBlobInst.count = 0;
     for (const p of pieces) freePiece(p); pieces.length = 0; for (const ps of PARTS) ps.clear(); fxSeen = S.fx.length; shake = 0;
   }
+  // Units for this fight's two decks are made before it starts (two plays of every card, the summoned ones too), so
+  // none is built in the middle of it. Any other need still works: takeUnit makes one on the spot.
+  function prepare(S) {
+    const need = new Map(), add = (card, team, n) => { const k = card + ':' + team; need.set(k, Math.max(need.get(k) || 0, n)); };
+    (S.decks || []).forEach((d, team) => {
+      for (const c of d) {
+        const k = CARDS[c.id]; if (!k) continue;
+        if (k.kind === 'unit') add(c.id, team, (k.count || 1) * (c.seal === 'twin' ? 4 : 2));
+        if (c.id === 'lich') add('servant', team, 6);
+        if (c.id === 'barracks') add(c.lvl >= 3 && c.evo === 'b' ? 'knight' : 'gang', team, 6);
+        if (c.id === 'watchtower' && c.lvl >= 3 && c.evo === 'b') add('archer', team, 4);
+      }
+      if ((S.relics[team] || []).includes('fallenGang')) add('gang', team, 6);
+    });
+    for (const [k, n] of need) { const [card, team] = k.split(':'), list = unitPool.get(k) || unitPool.set(k, []).get(k); while (list.length < n) list.push(newUnitEntity(card, +team)); }
+  }
   // alpha: how far between the last two sim steps the frame is (0..1); dt: real seconds (0 in pause)
   function sync(S, dt, alpha = 1) {
-    if (S !== lastS) reset(S);
+    if (S !== lastS) { reset(S); prepare(S); }
     now += dt;
     const steps = Math.max(0, Math.round((S.t - lastT) / STEP)); lastT = S.t;   // sim steps run since the last frame (several on a slow frame)
     const seen = new Set();
@@ -455,10 +516,12 @@ export async function createView(host, { onProgress } = {}) {
         dy = (1 - easeOutBounce(k)) * 1.6; e.obj.scale.setScalar(0.6 + 0.4 * Math.min(1, k * 1.6));
         if (e.deploy === 0) { puffs(e.rx, y + 0.05, e.rz, 4, 0.12, dustMat, 0.35, 0.3, 0.5); ringFx(e.rx, e.rz, 0.5, u.team === 0 ? PAL.blue : PAL.red, 0.4, 0.3, 1.3, y + 0.06); }
       }
+      if (u.swims && Math.abs(e.rz) < RIVER + 0.3 && !BRIDGES.some(b => Math.abs(e.rx - b) < 0.7)) dy += Math.cos(e.rz / (RIVER + 0.3) * Math.PI / 2) * 0.75;   // the prowler leaps the river
       e.obj.position.set(e.rx, y + dy, e.rz);
+      if (u.down > 0 || e.downOn) { if (downed(e, u, dt, y)) continue; }
       if (u.hp < e.hp - 0.5) e.flash = 0.12;
       e.hp = u.hp; e.u = u;
-      if (e.flash > 0) { e.flash -= dt; const f = Math.max(0, e.flash / 0.12) * 0.9; e.body.material.emissive.setRGB(f, f, f); }
+      if (e.flash > 0) { e.flash -= dt; const f = Math.max(0, e.flash / 0.12) * 0.9, m = e.em; e.body.material.emissive.setRGB(Math.max(m.r, f), Math.max(m.g, f), Math.max(m.b, f)); }
       // locomotion: idle ↔ walk ↔ run by the unit's real speed, feet matched to it
       const sp = e.lastSp, scale = SCALE[u.card] * US / 0.5;
       const moving = u.state === 'move' && sp > 0.05;
@@ -467,7 +530,7 @@ export async function createView(host, { onProgress } = {}) {
       e.acts.Walking_A.timeScale = Math.max(0.5, sp / scale / WALK_SPEED); e.acts.Running_A.timeScale = Math.max(0.6, sp / scale / RUN_SPEED);
       // the attack: the clip starts so that its impact frame lands on the sim's hit
       const [clipName, impact] = ATTACK[u.card], atk = e.acts[clipName];
-      const speedUp = Math.max(1, (impact + 0.15) / Math.max(0.3, u.rate * 0.85)), lead = impact / speedUp;
+      const speedUp = Math.max(1, (impact + 0.15) / Math.max(0.3, (u.rateNow || u.rate) * 0.85)), lead = impact / speedUp;   // rateNow: Frenzied, haste and slow change the pace
       if (u.state === 'attack' && u.stun <= 0) {
         if (u.cd <= lead && u.cd > 0 && e.cycleCd > lead) { atk.reset(); atk.timeScale = speedUp; atk.play(); atk.time = Math.max(0, impact - u.cd * speedUp); e.attacking = (atk.getClip().duration - atk.time) / speedUp; }
         else if (u.atkT !== e.atkT && e.attacking <= 0) { atk.reset(); atk.timeScale = speedUp; atk.play(); atk.time = impact; e.attacking = (atk.getClip().duration - impact) / speedUp; }   // a first swing with no lead: from the impact frame
@@ -478,17 +541,30 @@ export async function createView(host, { onProgress } = {}) {
       atk.setEffectiveWeight(w);
       e.acts.Idle.setEffectiveWeight((1 - e.loco) * (1 - w)); e.acts.Walking_A.setEffectiveWeight(e.loco * (1 - run) * (1 - w)); e.acts.Running_A.setEffectiveWeight(e.loco * run * (1 - w));
       // stun: a frozen pose and stars round the head
-      if (u.stun > 0 && now - e.stunT > 0.35) { e.stunT = now; P_STAR.add({ x: e.rx, y: y + e.top + 0.1, z: e.rz, size: 0.6, color: '#ffe680', shrink: false, life: 0.35, orbit: { cx: e.rx, cz: e.rz, r: 0.18 }, spin: 6 }); }
+      status(e, u, dt, y);
+      if (u.stun > 0 && !(u.frozen > 0) && now - e.stunT > 0.35) { e.stunT = now; P_STAR.add({ x: e.rx, y: y + e.top + 0.1, z: e.rz, size: 0.6, color: '#ffe680', shrink: false, life: 0.35, orbit: { cx: e.rx, cz: e.rz, r: 0.18 }, spin: 6 }); }
       e.mixer.update(dt * (u.stun > 0 ? 0.05 : 1));
     }
-    { const dc = { '0': 0, '1': 0, '0g': 0, '1g': 0, a: 0 };
-      const put = (e, fade) => { if (!e.decal) return; const m = decalInst[e.decal], n = dc[e.decal]; if (n >= 64) return; dObj.position.set(e.rx, (e.air ? 0 : deckY(e.rx, e.rz)) + 0.03, e.rz); dObj.scale.setScalar(e.decalS * e.obj.scale.x * fade); dObj.updateMatrix(); m.setMatrixAt(n, dObj.matrix); dc[e.decal] = n + 1; };
-      for (const [, e] of live) if (e.kind === 'unit') put(e, 1);
+    { const dc = {}; for (const k in decalInst) dc[k] = 0;
+      const put = (e, fade) => { if (!e.decal) return; const m = decalInst[e.decal], n = dc[e.decal]; if (n >= INST) return; dObj.position.set(e.rx, (e.air ? 0 : deckY(e.rx, e.rz)) + 0.03, e.rz); dObj.scale.setScalar(e.decalS * e.obj.scale.x * fade); dObj.updateMatrix(); m.setMatrixAt(n, dObj.matrix); dc[e.decal] = n + 1; };
+      for (const [, e] of live) if (e.kind === 'unit') { const d = e.decal; if (e.u.stealth) e.decal = 'a'; put(e, 1); e.decal = d; }   // unseen: a shadow, no team ring
       for (const e of dying) put(e, Math.max(0, Math.min(1, e.die / 0.35)));   // the shadow stays while the body falls, shrinks as it sinks
       for (const k in dc) { decalInst[k].count = dc[k]; decalInst[k].instanceMatrix.needsUpdate = true; } }
+    { // status rings: units first, then buildings with plating left
+      let n = 0; const ring = (x, y, z, r, col) => { if (n >= INST) return; dObj.position.set(x, y + 0.045, z); dObj.scale.setScalar(r); dObj.updateMatrix(); statusInst.setMatrixAt(n, dObj.matrix); statusInst.setColorAt(n++, col); };
+      for (const [, e] of live) {
+        if (e.kind === 'build') { if (e.b.blocks > 0) ring(e.b.x, 0, e.b.z, 0.72, ST.shield); continue; }
+        const u = e.u; if (u.down > 0) continue; let r = e.decalS * 0.56; const y = e.air ? 0 : deckY(e.rx, e.rz);
+        if (u.blocks > 0 || (u.ek === 'knight:a' && u.hits % 3 === 2)) { ring(e.rx, y, e.rz, r, ST.shield); r += 0.09; }
+        if (u.haste > 0 || u.wind > 0 || charging(u) || (u.ek === 'knight:b' && u.hp < u.maxHp * 0.6)) { ring(e.rx, y, e.rz, r, ST.fast); r += 0.09; }
+        if (u.ek === 'shield:b') { ring(e.rx, y, e.rz, r, ST.taunt); if (dt > 0 && now - (e.tauntT || 0) > 1.1) { e.tauntT = now; ringFx(e.rx, e.rz, 2.5, '#ff5340', 0.9, 0.15, 1, y + 0.05); } }   // the challenge: a red ring, and a wave out to its reach
+      }
+      for (const tw of S.towers) if (tw.hp > 0 && tw.frozen > 0) ring(tw.x, 0, tw.z, tw.r + 0.45, ST.ice);
+      for (const b of S.builds) if (b.frozen > 0) ring(b.x, 0, b.z, b.r + 0.4, ST.ice);
+      statusInst.count = n; statusInst.instanceMatrix.needsUpdate = true; statusInst.instanceColor.needsUpdate = true; }
     for (const [id, e] of live) if (e.kind === 'unit' && !seen.has(id)) {
       live.delete(id);
-      for (const a of Object.values(e.acts)) a.stop(); e.acts.Death_A.reset().play(); e.die = 1.0; e.body.material.emissive.setRGB(0, 0, 0);
+      for (const a of Object.values(e.acts)) a.stop(); e.acts.Death_A.reset().play(); e.die = 1.0; e.body.material.emissive.setScalar(e.glow); e.body.material.color.copy(e.base);
       dying.push(e);
     }
     for (let i = dying.length - 1; i >= 0; i--) {
@@ -504,6 +580,8 @@ export async function createView(host, { onProgress } = {}) {
       if (e.recoil > 0) { e.recoil -= dt; const k = Math.max(0, e.recoil / 0.18); e.obj.scale.set(e.s * (1 + 0.06 * k), e.s * (1 - 0.08 * k), e.s * (1 + 0.06 * k)); }
       e.b = b;
     }
+    syncZones(S, dt);
+    for (const tw of S.towers) if (tw.frozen > 0 && dt > 0 && Math.random() < dt * 6) { const o = towerObj.get(tw.id); if (o) P_SPARK.add({ x: tw.x + (Math.random() - 0.5) * 0.9, y: o.top * (0.3 + Math.random() * 0.6), z: tw.z + (Math.random() - 0.5) * 0.9, size: 1.2, color: '#eaf8ff', life: 0.6, vy: -0.6, spin: 5 }); }
     for (const [id, e] of live) if (e.kind === 'build' && !seen.has(id)) { live.delete(id); puffs(e.obj.position.x, 0.3, e.obj.position.z, 8, 0.22, puffMat, 0.6, 0.8, 0.9); releaseBuilding(e); }
     // towers: recoil, smoke when hurt, crumble when down
     for (const tw of S.towers) {
@@ -528,12 +606,12 @@ export async function createView(host, { onProgress } = {}) {
     for (const s of S.shots) {
       sids.add(s.id); const kind = shotKind(s); if (counts[kind] >= CAP || tn >= CAP) continue;   // trails and shadows share one cap
       const age = Math.min(s.time, s.age + (alpha - 1) * STEP), k = Math.max(0, Math.min(1, age / s.time));
-      const y0 = s.kind === 'tower' || s.kind === 'catapult' || s.kind === 'watchtower' ? topOf(s.from) : 0.8, arc = s.lob ? 2.4 : 0.35;
+      const y0 = s.kind === 'tower' || s.kind === 'catapult' || s.kind === 'watchtower' ? topOf(s.from) : 0.8, arc = s.lob ? 2.4 : s.home ? 0.9 : 0.35;
       const at = (q) => [s.x + (s.tx - s.x) * q, y0 + (0.5 - y0) * q + Math.sin(q * Math.PI) * arc, s.z + (s.tz - s.z) * q];
       const [x, y, z] = at(k), [nx, ny, nz] = at(Math.min(1, k + 0.04));
-      so.position.set(x, y, z); so.scale.setScalar(1); so.lookAt(nx, ny, nz); if (kind === 'stone' || kind === 'axe') so.rotateX(now * 14); so.updateMatrix();
+      so.position.set(x, y, z); so.scale.setScalar(shotSize(s)); so.lookAt(nx, ny, nz); if (kind === 'stone' || kind === 'axe') so.rotateX(now * 14); so.updateMatrix();
       shotInst[kind].setMatrixAt(counts[kind]++, so.matrix);
-      so.lookAt(nx, ny, nz); so.updateMatrix(); trailInst.setMatrixAt(tn, so.matrix); trailInst.setColorAt(tn++, trailCol[kind]);
+      so.scale.setScalar(s.pierce ? 2.2 : 1); so.lookAt(nx, ny, nz); so.updateMatrix(); trailInst.setMatrixAt(tn, so.matrix); trailInst.setColorAt(tn++, trailCol[kind]);
       so.position.set(x, 0.03, z); so.rotation.set(0, 0, 0); so.scale.setScalar(0.3); so.updateMatrix(); shotBlobInst.setMatrixAt(bn++, so.matrix);
       lastShot.set(s.id, { x, y, z, kind });
     }
@@ -552,7 +630,21 @@ export async function createView(host, { onProgress } = {}) {
       if (f.kind === 'starfall') starfallFx(f.x, f.z, f.r);
       else if (f.kind === 'blessing') blessingFx(f.x, f.z, f.r);
       else if (f.kind === 'hit') sparks(f.x, 0.6, f.z);
-      else if (f.kind === 'block') sparks(f.x, 0.7, f.z, '#bfe6ff', 6);
+      else if (f.kind === 'block') { sparks(f.x, 0.7, f.z, '#bfe6ff', 6); ringFx(f.x, f.z, 0.45, '#6fe0ff', 0.3, 0.5, 1.2); }
+      else if (f.kind === 'coldsnap') coldsnapFx(f.x, f.z, f.r);
+      else if (f.kind === 'blast') blastFx(f.x, f.z, f.r);
+      else if (f.kind === 'heal') { ringFx(f.x, f.z, f.r, f.ward ? '#6fe0ff' : LIFE, 0.6, 0.15, 1); rise(f.x, 0.2, f.z, '#c8ffc8', 4, f.r * 0.6); }
+      else if (f.kind === 'summon' || f.kind === 'reap') { puffs(f.x, 0.15, f.z, 5, 0.13, puffMat, 0.3, 0.7, 0.6); ringFx(f.x, f.z, 0.5, '#b8ff9a', 0.4, 0.3, 1.2); if (f.kind === 'reap') rise(f.x, 0.3, f.z, '#b8ff9a', 8); }
+      else if (f.kind === 'thorn') sparks(f.x, 0.6, f.z, '#ff9a8a', 5);
+      else if (f.kind === 'leech') { rise(f.x, 0.4, f.z, '#5dff7a', 5, 0.25); ringFx(f.x, f.z, 0.42, '#5dff7a', 0.35, 0.4, 1.1); }
+      else if (f.kind === 'loot') { for (let k = 0; k < 3; k++) P_STAR.add({ x: f.x + (k - 1) * 0.18, y: 0.6, z: f.z, size: 0.8, color: '#7fd4ff', shrink: false, face: true, life: 0.7, vy: 1.6, spin: 8 }); }
+      else if (f.kind === 'crit') { sparks(f.x, 0.7, f.z, '#fff27a', 12); ringFx(f.x, f.z, 0.6, '#fff27a', 0.3, 0.3, 1.2); }
+      else if (f.kind === 'slam') { ringFx(f.x, f.z, 1.3, '#ffffff', 0.5, 0.2, 1.1); puffs(f.x, 0.2, f.z, 8, 0.2, dustMat, 0.9, 0.5, 0.8); shake = Math.max(shake, 0.2); }
+      else if (f.kind === 'swing') ringFx(f.x, f.z, f.r, '#ffffff', 0.4, 0.3, 1);
+      else if (f.kind === 'shard') { sparks(f.x, 0.7, f.z, '#eaf8ff', 10); ringFx(f.x, f.z, 0.6, ICY, 0.35, 0.3, 1.2); }
+      else if (f.kind === 'fall') puffs(f.x, 0.1, f.z, 5, 0.13, dustMat, 0.35, 0.3, 0.6);
+      else if (f.kind === 'rise') { ringFx(f.x, f.z, 0.6, '#b8ff9a', 0.5, 0.2, 1.2); rise(f.x, 0.2, f.z, '#b8ff9a', 7); }
+      else if (f.kind === 'pierce') { for (let k = 1; k <= 6; k++) sparks(f.x + (f.tx - f.x) * k / 6, 0.6, f.z + (f.tz - f.z) * k / 6, '#ffffff', 2); }
     }
     fxSeen = S.fx.length;
     for (let i = pieces.length - 1; i >= 0; i--) {
@@ -573,13 +665,32 @@ export async function createView(host, { onProgress } = {}) {
     if (shake > 0 && dt > 0) { shake = Math.max(0, shake - dt); const k = shake * 0.35; camera.position.set(camBase.x + (Math.random() - 0.5) * k, camBase.y + (Math.random() - 0.5) * k, camBase.z + (Math.random() - 0.5) * k); camera.lookAt(camLook); }
     else if (!camera.position.equals(camBase)) { camera.position.copy(camBase); camera.lookAt(camLook); }
   }
+  // A revenant between its lives: falls apart, lies, then pulls itself together — on the same model (the sim keeps the
+  // unit, `down` counts the seconds left). Returns true while the usual animation must not run.
+  function downed(e, u, dt, y) {
+    const fall = e.acts.Death_C_Skeletons, up = e.acts.Death_C_Skeletons_Resurrect, T1 = DOWN_TIME * 0.4;
+    if (u.down > 0 && !e.downOn) { e.downOn = 1; for (const a of Object.values(e.acts)) a.stop(); fall.reset(); fall.timeScale = fall.getClip().duration / T1; fall.setEffectiveWeight(1); fall.play(); e.em.setScalar(e.glow); e.body.material.emissive.copy(e.em); e.body.material.color.copy(e.base); e.tint = ''; }
+    if (e.downOn === 1 && u.down <= DOWN_TIME - T1) { e.downOn = 2; fall.stop(); up.reset(); up.timeScale = up.getClip().duration / (DOWN_TIME - T1); up.setEffectiveWeight(1); up.play(); }
+    if (!(u.down > 0)) { e.downOn = false; fall.stop(); up.stop(); for (const n of ['Idle', 'Running_A', 'Walking_A']) { e.acts[n].reset().play(); e.acts[n].setEffectiveWeight(n === 'Idle' ? 1 : 0); } e.hp = u.hp; e.u = u; e.attacking = 0; return false; }
+    e.hp = u.hp; e.u = u; e.mixer.update(dt); return true;
+  }
+  // what a unit's state looks like: a tint of the figure (frozen, slowed, unseen) and sparks (burning, the run-up's dust)
+  function status(e, u, dt, y) {
+    const key = u.frozen > 0 ? 'ice' : u.stealth ? 'dark' : u.burn ? 'burn' : u.slow > 0 ? 'chill' : '';
+    if (key !== e.tint) { e.tint = key; const c = e.body.material.color.copy(e.base); e.em.setScalar(e.glow); if (key) { c.multiply(LOOK[key][0]); e.em.add(LOOK[key][1]); } if (!(e.flash > 0)) e.body.material.emissive.copy(e.em); }
+    if (dt <= 0 || (e.fxT -= dt) > 0) return;
+    e.fxT = 0.14;
+    if (u.burn) puffs(e.rx, y + 0.5, e.rz, 1, 0.12, P_FIRE, 0.15, 1.3, 0.45);
+    if (u.frozen > 0 && Math.random() < 0.4) P_SPARK.add({ x: e.rx + (Math.random() - 0.5) * 0.4, y: y + 0.2 + Math.random() * 0.8, z: e.rz + (Math.random() - 0.5) * 0.4, size: 1, color: '#eaf8ff', life: 0.5, vy: -0.4, spin: 5 });
+    if (charging(u) && u.state === 'move') puffs(e.rx, y + 0.05, e.rz, 2, 0.13, dustMat, 0.25, 0.3, 0.5);
+  }
   function topOf(id) { const o = towerObj.get(id); if (o) return o.top * 0.92; const b = live.get(id); return b && b.kind === 'build' ? b.top * 0.9 : 2.2; }
   function bars(S) {
     // health bars: towers always, units and buildings when hurt (units at their drawn, interpolated place)
     const out = [];
     for (const tw of S.towers) { if (tw.hp <= 0) continue; const o = towerObj.get(tw.id); const p = project(tw.x, o.top + 0.22, tw.z); out.push({ x: p.x, y: p.y, f: tw.hp / tw.maxHp, team: tw.team, w: tw.kind === 'castle' ? 64 : 46, n: 1 }); }
     for (const [, e] of live) {
-      if (e.kind === 'unit') { const u = e.u; if (u.hp >= u.maxHp) continue; const p = project(e.rx, e.obj.position.y + e.top + 0.12, e.rz); out.push({ x: p.x, y: p.y, f: u.hp / u.maxHp, team: u.team, w: u.maxHp > 1000 ? 28 : 22 }); }
+      if (e.kind === 'unit') { const u = e.u; if (u.hp >= u.maxHp || u.down > 0) continue; const p = project(e.rx, e.obj.position.y + e.top + 0.12, e.rz); out.push({ x: p.x, y: p.y, f: u.hp / u.maxHp, team: u.team, w: u.maxHp > 1000 ? 28 : 22 }); }
       else { const b = e.b; const p = project(b.x, e.top + 0.2, b.z); out.push({ x: p.x, y: p.y, f: b.hp / b.maxHp, team: b.team, w: 26 }); }
     }
     return out;
@@ -590,16 +701,16 @@ export async function createView(host, { onProgress } = {}) {
   progress(0.8); tl('arena');
   {
     const units = [], blds = [], shots = [];
-    for (const card of Object.keys(CHAR)) for (const t of [0, 1]) for (let i = 0; i < (card === 'gang' ? 4 : 2); i++) { const e = newUnitEntity(card, t); if (i === 0) { e.obj.visible = true; e.obj.position.set(0, 0, 0); e.acts.Idle.play(); } units.push(e); }
-    for (const card of ['catapult', 'watchtower']) for (const t of [0, 1]) blds.push(takeBuilding({ card, team: t, x: 0, z: 0, id: -1 }));
-    for (const k in shotInst) { shotInst[k].count = 1; shotInst[k].setMatrixAt(0, new THREE.Matrix4()); } trailInst.count = 1; shotBlobInst.count = 1; for (const k in decalInst) { decalInst[k].count = 1; decalInst[k].setMatrixAt(0, new THREE.Matrix4()); }
-    for (const card of Object.keys(CARDS)) ghostFor(card).visible = true;
-    puffs(0, 0, 0, 2, 0.1); puffs(0, 0, 0, 2, 0.1, dustMat); puffs(0, 0, 0, 2, 0.1, smokeMat);
+    for (const card of Object.keys(CHAR)) for (const t of [0, 1]) { const e = newUnitEntity(card, t); e.obj.visible = true; e.obj.position.set(0, 0, 0); e.acts.Idle.play(); units.push(e); }   // one of each: the rest are made per fight (prepare)
+    for (const card of Object.keys(BUILD)) for (const t of [0, 1]) blds.push(takeBuilding({ card, team: t, x: 0, z: 0, id: -1 }));
+    for (const k in shotInst) { shotInst[k].count = 1; shotInst[k].setMatrixAt(0, new THREE.Matrix4()); } trailInst.count = 1; shotBlobInst.count = 1; for (const k in decalInst) { decalInst[k].count = 1; decalInst[k].setMatrixAt(0, new THREE.Matrix4()); } statusInst.count = 1; statusInst.setMatrixAt(0, new THREE.Matrix4());
+    for (const card of Object.keys(CARDS)) if (!CARDS[card].token) ghostFor(card).visible = true;
+    puffs(0, 0, 0, 2, 0.1); puffs(0, 0, 0, 2, 0.1, dustMat); puffs(0, 0, 0, 2, 0.1, smokeMat); puffs(0, 0, 0, 2, 0.1, P_FIRE);
     for (const c of ['#fff6b0', '#bfe6ff', '#d6c0ff', '#ffd080']) sparks(0, 0, 0, c, 6);
-    starfallFx(0, 0, 1); blessingFx(0, 0, 1); ringFx(0, 0, 1, PAL.blue); ringFx(0, 0, 1, PAL.red); ringFx(0, 0, 1, '#ffe680'); ringFx(0, 0, 1, '#7aff8a');
+    starfallFx(0, 0, 1); blessingFx(0, 0, 1); coldsnapFx(0, 0, 1, 0.1); blastFx(0, 0, 1); syncZones({ zones: [{ id: -1, kind: 'fire', x: 0, z: 0, r: 1, t: 1 }, { id: -2, kind: 'ice', x: 0, z: 0, r: 1, t: 1 }] }, 0); for (const c of ['#6fe0ff', '#ffffff', '#b8ff9a', '#fff27a', '#5dff7a', ICY, LIFE]) ringFx(0, 0, 1, c); ringFx(0, 0, 1, '#ff5340'); ringFx(0, 0, 1, PAL.blue); ringFx(0, 0, 1, PAL.red); ringFx(0, 0, 1, '#ffe680'); ringFx(0, 0, 1, '#7aff8a');
     for (const ps of PARTS) ps.update(0.001);
     placeTowers({ towers: [{ id: -9, team: 0, kind: 'side', x: 0, z: 0 }, { id: -8, team: 1, kind: 'castle', x: 0, z: 0 }] });
-    zone.visible = true; drawZone({ towers: [], builds: [], relics: [[]] }, 'knight');
+    zone.visible = true; drawZone({ towers: [], builds: [], relics: [[]] }, { id: 'knight' });
     camera.position.set(0, 30, 20); camera.lookAt(0, 0, 0); camera.aspect = 1; camera.updateProjectionMatrix();
     tl('pools'); renderer.setSize(64, 64, false); shadowsDirty(); renderer.compile(scene, camera); renderer.render(scene, camera); tl('compile');
     // a burned tower's darker copy is made at the fall: compile it now too
@@ -607,7 +718,8 @@ export async function createView(host, { onProgress } = {}) {
     renderer.render(scene, camera);
     for (const e of units) { e.obj.visible = false; for (const a of Object.values(e.acts)) a.stop(); (unitPool.get(e.key) || unitPool.set(e.key, []).get(e.key)).push(e); }
     for (const e of blds) releaseBuilding(e);
-    for (const k in shotInst) shotInst[k].count = 0; trailInst.count = 0; shotBlobInst.count = 0; for (const k in decalInst) decalInst[k].count = 0;
+    for (const k in shotInst) shotInst[k].count = 0; trailInst.count = 0; shotBlobInst.count = 0; for (const k in decalInst) decalInst[k].count = 0; statusInst.count = 0; shake = 0;
+    for (const [, f] of zoneFx) freePiece(f); zoneFx.clear();
     for (const [, g] of ghosts) g.visible = false;
     for (const p of pieces) freePiece(p); pieces.length = 0; for (const ps of PARTS) ps.clear();
     for (const [, o] of towerObj) arena.remove(o.obj); towerObj.clear();
@@ -625,14 +737,14 @@ export async function createView(host, { onProgress } = {}) {
     const sc = scene, bg = scene.background; scene.background = null; arena.visible = false;
     const out = {}, todo = ids.filter(id => CARDS[id].kind !== 'spell');
     for (const id of ids) if (CARDS[id].kind === 'spell') out[id] = null;
-    const mkUnit = (id) => { const e = takeUnit({ id: -1, card: id, team: 0, lvl: 1, x: 0, z: 0, face: 0, hp: 1, atkT: -9 }); arena.remove(e.obj); e.obj.visible = true; e.blob.visible = true; e.blob.material = decalMat(0, false, e.air); e.blob.scale.setScalar(e.air ? 0.55 : 0.75); for (const n of ['Idle', 'Running_A', 'Walking_A']) e.acts[n].setEffectiveWeight(0); const a = e.acts[ATTACK[id][0]]; a.reset().play(); a.setEffectiveWeight(1); e.mixer.update(0.35); e.model.rotation.y = 0.5; e.obj.scale.setScalar(1); e.obj.position.set(0, 0, 0); return e; };
+    const mkUnit = (id) => { const e = takeUnit({ id: -1, card: id, team: 0, lvl: 1, x: 0, z: 0, face: 0, hp: 1, atkT: -9 }); arena.remove(e.obj); e.obj.visible = true; e.blob.visible = true; e.blob.material = decalMat(0, '', e.air); e.blob.scale.setScalar(e.air ? 0.55 : 0.75); for (const n of ['Idle', 'Running_A', 'Walking_A']) e.acts[n].setEffectiveWeight(0); const a = e.acts[ATTACK[id][0]]; a.reset().play(); a.setEffectiveWeight(1); e.mixer.update(0.35); e.model.rotation.y = 0.5; e.obj.scale.setScalar(1); e.obj.position.set(0, 0, 0); return e; };
     for (let b = 0; b < todo.length; b += per) {
       const batch = todo.slice(b, b + per), items = [];
       renderer.setScissorTest(true); renderer.setClearColor(0x000000, 0);
       batch.forEach((id, n) => {
         const c = CARDS[id], ents = []; let o;
         if (c.kind === 'unit') { const e = mkUnit(id); ents.push(e); o = e.obj; if (id === 'gang') for (const dx of [-0.35, 0.35]) { const e2 = mkUnit(id); e2.obj.position.set(dx, 0, -0.3); o.add(e2.obj); ents.push(e2); } }
-        else { o = kitObj(`${BUILD[id]}_blue`, { outline: 0.02 }); o.scale.setScalar((id === 'catapult' ? 0.85 : 0.8) * BS); }
+        else { o = kitObj(`${BUILD[id]}_blue`, { outline: 0.02 }); o.scale.setScalar(BSCALE[id] * BS); }
         sc.add(o); o.updateMatrixWorld(true);
         const box = new THREE.Box3().setFromObject(o), ce = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3()), h = Math.max(sz.y, sz.x * 1.2);
         const cam = new THREE.PerspectiveCamera(30, PW / PH, 0.01, 100); cam.position.set(ce.x + h * 0.35, ce.y + h * 0.3, ce.z + h * 2.1); cam.lookAt(ce); cam.updateMatrixWorld();

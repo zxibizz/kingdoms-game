@@ -10,16 +10,16 @@ import { load, save, loadSettings } from './kit/store.js';
 import { initUpdate, home as updateHome } from './kit/update.js';
 import { addIcons } from './kit/icons.js';
 import { $, on, langSheet, settingsSheet, anySheetOpen, versionLabel } from './kit/ui.js';
-import { CARDS, newFight, play, step, STEP, FIGHT_TIME, OVERTIME, ENERGY_MAX, costOf, zoneOk } from './core.js';
+import { CARDS, newFight, play, step, STEP, FIGHT_TIME, OVERTIME, ENERGY_MAX, costOf, cardCost, zoneOk } from './core.js';
 import { newBrain, think } from './ai.js';
-import { STAGES, KINDS, newMeta, newRun, fightConfig, afterFight, take, skip, canSkip, current, finishWon, MAX_RELICS, BASE_MAX, POOL } from './run.js';
+import { STAGES, KINDS, newMeta, newRun, migrateRun, fightConfig, afterFight, take, skip, canSkip, canUpgrade, sealFits, current, finishWon, MAX_RELICS, BASE_MAX, POOL } from './run.js';
 import { createView } from './view.js';
 
 addIcons();
 const SET_KEY = 'kingdoms.settings', META_KEY = 'kingdoms.meta', RUN_KEY = 'kingdoms.run';
 const settings = loadSettings(SET_KEY, { vol: 0.6, music: 0, haptic: true });
 const meta = { ...newMeta(), ...load(META_KEY, 1, {}) };
-let run = load(RUN_KEY, 1, null);
+let run = migrateRun(load(RUN_KEY, 1, null), meta);
 const saveAll = () => { save(META_KEY, meta); save(RUN_KEY, run); };
 initAudio(settings);
 const query = new URLSearchParams(location.search);
@@ -32,6 +32,8 @@ const sfx = {
   deploy() { note(392, { type: 'triangle', vol: 0.18, dur: 0.16, lp: 2200 }); note(587, { vol: 0.08, dur: 0.2, delay: 0.04 }); haptic(10); },
   hit() { const n = performance.now(); if (n - lastKnock < 110) return; lastKnock = n; knock(0.35, { f: 180 + Math.random() * 80 }); },
   spell() { for (let i = 0; i < 5; i++) note(880 + i * 140, { type: 'sine', vol: 0.07, dur: 0.18, delay: i * 0.05 }); },
+  boom() { burst({ f0: 320, f1: 70, vol: 0.2, dur: 0.3 }); haptic(15); },
+  chime() { note(988, { type: 'sine', vol: 0.09, dur: 0.16 }); note(1319, { type: 'sine', vol: 0.07, dur: 0.2, delay: 0.07 }); },
   tower() { burst({ f0: 500, f1: 80, vol: 0.32, dur: 0.6 }); knock(1, { f: 90 }); haptic(40); },
   win() { [523, 659, 784, 1046].forEach((f, i) => note(f, { type: 'triangle', vol: 0.18, dur: 0.3, delay: i * 0.11 })); },
   lose() { [440, 370, 311, 262].forEach((f, i) => note(f, { type: 'triangle', vol: 0.16, dur: 0.32, delay: i * 0.13 })); },
@@ -40,6 +42,9 @@ const sfx = {
 // ---------- screen ----------
 let V = null, mode = 'load', portraits = {};
 const SCREENS = ['home', 'map', 'battle', 'reward', 'deck', 'end', 'pause'];
+// a seal's mark on a card: a sign in a coloured dot (U+FE0E keeps the signs as text, not emoji)
+const SEAL = { cheap: ['−1', '#2f9e55'], twin: ['×2', '#3a80f0'], blast: ['✸\uFE0E', '#e0662a'], drop: ['⚑\uFE0E', '#8a5ad8'], rime: ['❄\uFE0E', '#3aa8d8'], leech: ['♥\uFE0E', '#d83a5a'], echo: ['↻\uFE0E', '#c08a1a'], armor: ['◆\uFE0E', '#6a7a9a'], opener: ['①\uFE0E', '#b0407a'] };
+const sealEl = (id, big = false) => `<span class="seal${big ? ' big' : ''}" style="background:${SEAL[id][1]}">${SEAL[id][0]}</span>`;
 function show(id) { for (const s of SCREENS) $(s).hidden = s !== id && !(id === 'pause' && s === 'battle'); $('bars').hidden = !(id === 'battle' || id === 'pause'); }
 function layout() {
   const top = win.top || 0, bot = win.insets ? win.insets.b : 0;
@@ -65,12 +70,14 @@ function cardEl(c, { w = '', hidden = false, idx = -1, cost = true } = {}) {
   const k = CARDS[c.id], img = portraits[c.id], lvl = c.lvl || 1;
   const art = k.kind === 'spell' ? `<div class="spellArt ${c.id}"></div>` : (img ? `<img src="${img}" alt="">` : '');
   const dots = [1, 2, 3].map(i => `<b class="${i <= lvl ? (lvl === 3 ? 'max' : 'on') : ''}"></b>`).join('');
-  return `<div class="kc${hidden ? ' hid' : ''}" ${idx >= 0 ? `data-i="${idx}"` : ''} style="${w}"><div class="cf">${art}<div class="lv">${dots}</div>${cost ? `<div class="gem"><span>${k.cost}</span></div>` : ''}</div><div class="nm">${t('card.' + c.id)}</div></div>`;
+  const marks = (c.seal ? sealEl(c.seal) : '') + (lvl >= 3 ? `<span class="evo">${c.evo === 'b' ? 'II' : 'I'}</span>` : '');
+  return `<div class="kc${hidden ? ' hid' : ''}" ${idx >= 0 ? `data-i="${idx}"` : ''} style="${w}"><div class="cf">${art}<div class="lv">${dots}</div>${cost ? `<div class="gem"><span>${cardCost(c)}</span></div>` : ''}${hidden ? '' : marks}</div><div class="nm">${t('card.' + c.id)}</div></div>`;
 }
+const cardKey = (c) => (c ? c.id + c.lvl + (c.evo || '') + (c.seal || '') : '');
 let handKey = '';
 let handIds = [], handCache = { e: -1, no: '', sel: -2, full: null, segs: [] };
 function drawHand(force = false) {
-  const ids = S.hand[0].map(c => c.id + c.lvl), next = (S.queue[0][0] ? S.queue[0][0].id + S.queue[0][0].lvl : '') + (cfg.boss === 'fog' ? '?' : '');
+  const ids = S.hand[0].map(cardKey), next = cardKey(S.queue[0][0]) + (cfg.boss === 'fog' ? '?' : '');
   const row = $('handRow');
   if (force || row.children.length !== ids.length) { row.innerHTML = S.hand[0].map((c, i) => cardEl(c, { idx: i })).join(''); handIds = ids.slice(); handKey = ''; handCache.no = ''; handCache.sel = -2; }
   else for (let i = 0; i < ids.length; i++) if (ids[i] !== handIds[i]) {
@@ -80,7 +87,7 @@ function drawHand(force = false) {
   }
   if (next !== handKey) { handKey = next; $('nextCard').innerHTML = cardEl(S.queue[0][0], { hidden: cfg.boss === 'fog', cost: false }); $('nextCard').querySelector('.nm').remove(); }
   // affordability, selection and mana: written only when they change
-  const e = S.energy[0], no = S.hand[0].map(c => (e + 1e-9 < costOf(S, 0, c.id) ? 1 : 0)).join('');
+  const e = S.energy[0], no = S.hand[0].map(c => (e + 1e-9 < costOf(S, 0, c) ? 1 : 0)).join('');
   if (no !== handCache.no || sel !== handCache.sel) { handCache.no = no; handCache.sel = sel; [...row.children].forEach((el, i) => { el.classList.toggle('no', no[i] === '1'); el.classList.toggle('sel', i === sel); }); }
   const shown = Math.floor(e); if (shown !== handCache.e) { if (shown > handCache.e && handCache.e >= 0) { const g = $('manaN').parentNode; g.classList.remove('tick'); void g.offsetWidth; g.classList.add('tick'); } handCache.e = shown; $('manaN').textContent = String(shown); }
   const bar = $('manaBar'); if (!bar.children.length) { bar.innerHTML = '<div class="seg"><i></i></div>'.repeat(ENERGY_MAX); handCache.segs = [...bar.children].map(x => ({ i: x.firstChild, w: -1 })); }
@@ -123,7 +130,7 @@ function banner(text, small = false) { const b = $('banner'); b.hidden = false; 
 let fxSeen = 0;
 function sounds() {
   if (S.fx.length < fxSeen) fxSeen = 0;
-  for (let i = fxSeen; i < S.fx.length; i++) { const f = S.fx[i]; if (f.kind === 'hit') sfx.hit(); if (f.kind === 'towerDown') sfx.tower(); if (f.kind === 'starfall' || f.kind === 'blessing') sfx.spell(); }
+  for (let i = fxSeen; i < S.fx.length; i++) { const f = S.fx[i]; if (f.kind === 'hit') sfx.hit(); if (f.kind === 'towerDown') sfx.tower(); if (f.kind === 'starfall' || f.kind === 'blessing' || f.kind === 'coldsnap') sfx.spell(); if (f.kind === 'blast' || f.kind === 'slam') sfx.boom(); if (f.kind === 'loot' || f.kind === 'rise') sfx.chime(); }
   fxSeen = S.fx.length;
 }
 function fightOver() {
@@ -135,7 +142,7 @@ function fightOver() {
 on('endBtn', () => {
   sfx.tap();
   if (run.over) return showEnd();
-  showReward();
+  choice = -1; showReward();
 });
 
 // ---------- input on the arena ----------
@@ -144,7 +151,7 @@ function overField(e) { return e.clientY < $('hand').getBoundingClientRect().top
 function tryPlay(i, p) {
   if (!p || i < 0) return false;
   const c = S.hand[0][i]; if (!c) return false;
-  if (S.energy[0] + 1e-9 < costOf(S, 0, c.id) || !zoneOk(S, 0, c.id, p.x, p.z)) { deny(i); return false; }
+  if (S.energy[0] + 1e-9 < costOf(S, 0, c) || !zoneOk(S, 0, c, p.x, p.z)) { deny(i); return false; }
   if (!play(S, 0, i, p.x, p.z)) return false;
   flyCard(i, p);   // after a successful play; the hand row is redrawn next frame, so the slot's element is still there
   sfx.deploy(); return true;
@@ -159,8 +166,8 @@ document.addEventListener('pointermove', (e) => {
   if (mode !== 'battle' || !drag || drag.id !== e.pointerId) return;
   if (!overField(e)) { V.setGhost(S, null); return; }
   drag.moved = true; const p = fieldPoint(e, 46), c = S.hand[0][drag.i]; if (!p || !c) return;
-  const ok = zoneOk(S, 0, c.id, p.x, p.z) && S.energy[0] + 1e-9 >= costOf(S, 0, c.id);
-  V.setGhost(S, c.id, p.x, p.z, ok);
+  const ok = zoneOk(S, 0, c, p.x, p.z) && S.energy[0] + 1e-9 >= costOf(S, 0, c);
+  V.setGhost(S, c, p.x, p.z, ok);
 });
 const endDrag = (e) => {
   if (!drag || drag.id !== e.pointerId) return;
@@ -213,7 +220,7 @@ function showHome() {
 }
 $('stakes').addEventListener('click', (e) => { const s = e.target.closest('[data-s]'); if (!s) return; meta.stake = +s.dataset.s; saveAll(); showHome(); });
 on('btnNew', () => { sfx.tap(); run = newRun(meta); saveAll(); showMap(); });
-on('btnCont', () => { sfx.tap(); if (run.over) return showEnd(); if (run.reward) return showReward(); showMap(); });
+on('btnCont', () => { sfx.tap(); if (run.over) return showEnd(); if (run.reward) { choice = -1; return showReward(); } showMap(); });
 
 function stageDots() {
   return Array.from({ length: STAGES.length }, (_, i) => `<div class="sdot ${i < run.stage ? 'done' : i === run.stage ? 'cur' : ''}">${i < run.stage ? '✓' : i + 1}</div>` + (i < STAGES.length - 1 ? `<div class="sline ${i < run.stage ? 'done' : ''}"></div>` : '')).join('');
@@ -232,7 +239,7 @@ function showMap() {
       <span class="tag2" style="background:${TAGC[kind]}">${t('kind.' + kind)}</span> ${done ? `<span class="tag2" style="background:#49b04a">${t(skipped ? 'map.skipped' : 'map.done')}</span>` : ''}
       <h3>${t('foe.' + f.name)}</h3>${f.boss ? `<p>${t('rule.' + f.boss)}</p>` : ''}${extra}</div></div>`;
   }).join('');
-  const deck = run.deck.map(c => cardEl(c)).join('');
+  const deck = run.deck.map((c, i) => cardEl(c).replace('class="kc', `data-d="${i}" class="kc`)).join('');
   const relics = Array.from({ length: MAX_RELICS }, (_, i) => run.relics[i] ? `<span class="rl" title="${t('relicd.' + run.relics[i])}">✦</span>` : '<span class="rl e"></span>').join('');
   $('map').innerHTML = `<div class="bar" style="width:100%"><span><button class="ib solid" id="btnMapHome" data-t-aria="kit.home" aria-label="${t('kit.home')}"><svg><use href="#i-home"/></svg></button></span><span></span></div>
     <h1 class="title" style="margin-top:0;font-size:30px">${t('map.stage', run.stage + 1, STAGES.length)}</h1>
@@ -240,44 +247,91 @@ function showMap() {
     ${fights}
     <div class="panel deckBox"><div class="top"><span>${t('map.deck')}</span><span style="display:flex;gap:4px;align-items:center"><span class="sub">${t('map.relics', run.relics.length)}</span>${relics}</span></div><div class="deckStrip">${deck}</div></div>`;
   on('btnMapHome', () => { sfx.tap(); showHome(); });
+  $('map').querySelectorAll('[data-d]').forEach(el => el.addEventListener('click', () => { sfx.tap(); cardSheet(run.deck[+el.dataset.d]); }));
   if ($('btnFight')) on('btnFight', () => { sfx.tap(); startFight(); });
   if ($('btnSkip')) on('btnSkip', () => { sfx.tap(); skip(run); saveAll(); showMap(); });
+}
+
+// what a card is: its words, level, the two evolutions (the taken one marked) and its seal
+function cardInfo(c, { evos = true } = {}) {
+  const lvl = c.lvl || 1;
+  const evo = (e) => `<div class="evoRow${lvl >= 3 && (c.evo || 'a') === e ? ' on' : ''}"><span class="evo">${e === 'b' ? 'II' : 'I'}</span><div><b>${t(`evo.${c.id}.${e}`)}</b><div>${t(`evod.${c.id}.${e}`)}</div></div></div>`;
+  return `<div class="sub" style="text-align:left">${t('cardd.' + c.id)}</div>
+    ${evos ? `<div class="sub2">${t(lvl >= 3 ? 'sheet.evo' : 'sheet.evoLater')}</div>${evo('a')}${evo('b')}` : ''}
+    ${c.seal ? `<div class="sub2">${t('sheet.seal')}</div><div class="evoRow on">${sealEl(c.seal, true)}<div><b>${t('seal.' + c.seal)}</b><div>${t('seald.' + c.seal)}</div></div></div>` : ''}`;
+}
+function cardSheet(c) {
+  const el = $('sheet'); el.hidden = false;
+  el.innerHTML = `<div class="panel sheetBox"><div style="display:flex;gap:12px;align-items:center"><div style="width:74px;flex:none">${cardEl(c)}</div><div><h3 style="margin:0">${t('card.' + c.id)}</h3><div class="sub" style="text-align:left">${t('lvl', c.lvl || 1)}</div></div></div>${cardInfo(c)}<button class="gbtn alt" id="btnSheet" style="margin-top:12px;align-self:center">${t('sheet.close')}</button></div>`;
+  const close = () => { el.hidden = true; el.innerHTML = ''; };
+  el.onclick = (e) => { if (e.target === el || e.target.closest('#btnSheet')) { sfx.tap(); close(); } };
 }
 
 let choice = -1;
 function optEl(o, i) {
   let vis = '', title = '', desc = '', kind = t('reward.' + o.type);
   if (o.type === 'card') { vis = cardEl({ id: o.id, lvl: 1 }); title = t('card.' + o.id); desc = `${t('cardd.' + o.id)}. ${t('reward.newIn')}`; }
-  if (o.type === 'upgrade') { const c = run.deck[o.index]; vis = cardEl({ id: c.id, lvl: c.lvl + 1 }); title = t('card.' + c.id); desc = t('reward.lvl', c.lvl, c.lvl + 1) + (c.lvl + 1 === 3 ? `. ${t('perk.' + c.id)}` : ''); }
+  if (o.type === 'upgrade') { vis = '<div class="relicBig up">▲︎</div>'; title = t('reward.upTitle'); desc = t('reward.upDesc'); }
+  if (o.type === 'seal') { vis = `<div class="relicBig" style="background:${SEAL[o.id][1]};color:#fff">${SEAL[o.id][0]}</div>`; title = t('seal.' + o.id); desc = t('seald.' + o.id); }
   if (o.type === 'relic') { vis = '<div class="relicBig">✦</div>'; title = t('relic.' + o.id); desc = t('relicd.' + o.id); }
-  return `<div class="panel opt ${choice === i ? 'sel' : ''}" data-o="${i}"><span class="tag2" style="background:${o.type === 'card' ? '#3a80f0' : o.type === 'upgrade' ? '#e89a3a' : '#7d5ad8'}">${kind}</span>${vis}<h4>${title}</h4><p>${desc}</p></div>`;
+  const col = { card: '#3a80f0', upgrade: '#e89a3a', seal: '#2f9e8a', relic: '#7d5ad8' }[o.type];
+  return `<div class="panel opt ${choice === i ? 'sel' : ''}" data-o="${i}"><span class="tag2" style="background:${col}">${kind}</span>${vis}<h4>${title}</h4><p>${desc}</p></div>`;
 }
 function showReward() {
-  mode = 'reward'; show('reward'); choice = -1;
+  mode = 'reward'; show('reward');
   const draw = () => {
     $('reward').innerHTML = `<h1 class="title" style="margin-top:3vh">${t('battle.win')}</h1><div class="sub">${t('foe.' + current(run).name)}</div>
       <h2 style="margin:16px 0 0">${t('reward.title')}</h2><div class="opts">${run.reward.map(optEl).join('')}</div>
-      <button class="gbtn gold" id="btnTake" style="margin-top:18px" ${choice < 0 ? 'disabled' : ''}>${t('reward.take')}</button>`;
+      <button class="gbtn gold" id="btnTake" style="margin-top:18px" ${choice < 0 ? 'disabled' : ''}>${t('reward.take')}</button>
+      <div class="panel deckBox" style="margin-top:18px"><div class="top"><span>${t('map.deck')}</span></div><div class="deckStrip">${run.deck.map((c, i) => cardEl(c).replace('class="kc', `data-d="${i}" class="kc`)).join('')}</div></div>`;
     $('reward').querySelectorAll('[data-o]').forEach(el => el.addEventListener('click', () => { choice = +el.dataset.o; sfx.tap(); draw(); }));
+    $('reward').querySelectorAll('[data-d]').forEach(el => el.addEventListener('click', () => { sfx.tap(); cardSheet(run.deck[+el.dataset.d]); }));
     on('btnTake', () => {
       const o = run.reward[choice]; if (!o) return; sfx.tap();
-      if (o.type === 'card') return showDeck(o);
-      take(run, o); saveAll(); afterTake();
+      if (o.type === 'relic') { take(run, o); saveAll(); return afterTake(); }
+      showDeck(o);
     });
   };
   draw();
 }
-function afterTake() { if (run.over && run.won) { finishWon(run, meta); saveAll(); return showEnd(); } showMap(); }
+function afterTake() { choice = -1; if (run.over && run.won) { finishWon(run, meta); saveAll(); return showEnd(); } showMap(); }
+// The deck picker of a reward: the card a new one replaces, the card to upgrade, the card a seal goes on. Only cards
+// the reward fits can be picked; «back» returns to the three options (nothing is taken until the last button).
 function showDeck(o) {
   mode = 'deck'; show('deck'); let pick = -1;
+  const fits = (c) => (o.type === 'card' ? true : o.type === 'upgrade' ? canUpgrade(c) : sealFits(o.id, c));
+  const head = o.type === 'card' ? `<div style="width:70px">${cardEl({ id: o.id, lvl: 1 })}</div><div><b>${t('card.' + o.id)}</b><div class="sub" style="text-align:left">${t('cardd.' + o.id)}</div></div>`
+    : o.type === 'seal' ? `${sealEl(o.id, true)}<div><b>${t('seal.' + o.id)}</b><div class="sub" style="text-align:left">${t('seald.' + o.id)}</div></div>`
+    : `<div class="relicBig up" style="width:44px;height:44px;font-size:20px">▲︎</div><div><b>${t('reward.upTitle')}</b><div class="sub" style="text-align:left">${t('pick.upHint')}</div></div>`;
   const draw = () => {
-    $('deck').innerHTML = `<h1 class="title" style="margin-top:2vh;font-size:30px">${t('deck.title')}</h1><div class="sub">${t('deck.always8')}</div>
-      <div class="panel" style="display:flex;gap:12px;align-items:center;padding:10px 14px;margin-top:12px;width:min(350px,92vw)"><div style="width:70px">${cardEl({ id: o.id, lvl: 1 })}</div><div><b>${t('card.' + o.id)}</b><div class="sub" style="text-align:left">${t('cardd.' + o.id)}</div></div></div>
-      <div class="deckGrid">${run.deck.map((c, i) => cardEl(c).replace('class="kc', `class="kc${pick === i ? ' out' : ''}" data-r="${i}`)).join('')}</div>
-      <div class="stack" style="margin-top:16px"><button class="gbtn gold" id="btnReplace" ${pick < 0 ? 'disabled' : ''}>${pick < 0 ? t('reward.take') : t('deck.replace', t('card.' + run.deck[pick].id))}</button><button class="gbtn alt" id="btnDecline">${t('deck.decline')}</button></div>`;
-    $('deck').querySelectorAll('[data-r]').forEach(el => el.addEventListener('click', () => { pick = +el.dataset.r; sfx.tap(); draw(); }));
-    on('btnReplace', () => { if (pick < 0) return; sfx.tap(); take(run, o, pick); saveAll(); afterTake(); });
-    on('btnDecline', () => { sfx.tap(); take(run, null); saveAll(); afterTake(); });
+    const c = run.deck[pick];
+    const go = pick < 0 ? t('reward.take') : o.type === 'card' ? t('deck.replace', t('card.' + c.id)) : o.type === 'upgrade' ? `${t('card.' + c.id)}: ${t('reward.lvl', c.lvl, c.lvl + 1)}` : `${t('seal.' + o.id)} → ${t('card.' + c.id)}`;
+    const note = pick < 0 ? '' : o.type === 'card' ? [c.lvl > 1 ? t('deck.keepLvl', Math.min(2, c.lvl)) : '', c.seal ? t('deck.loseSeal') : '', c.lvl >= 3 ? t('deck.loseEvo') : ''].filter(Boolean).join(' ') : o.type === 'seal' && c.seal ? t('deck.swapSeal', t('seal.' + c.seal)) : '';
+    $('deck').innerHTML = `<h1 class="title" style="margin-top:2vh;font-size:28px">${t(o.type === 'card' ? 'deck.title' : o.type === 'upgrade' ? 'pick.upgrade' : 'pick.seal')}</h1>${o.type === 'card' ? `<div class="sub">${t('deck.always8')}</div>` : ''}
+      <div class="panel" style="display:flex;gap:12px;align-items:center;padding:10px 14px;margin-top:12px;width:min(350px,92vw)">${head}</div>
+      <div class="deckGrid">${run.deck.map((d, i) => cardEl(d).replace('class="kc', `class="kc${pick === i ? (o.type === 'card' ? ' out' : ' in2') : ''}${fits(d) ? '' : ' off'}" data-r="${i}`)).join('')}</div>
+      ${note ? `<div class="hint" style="width:min(350px,92vw);box-sizing:border-box">${note}</div>` : ''}
+      <div class="stack" style="margin-top:14px"><button class="gbtn gold" id="btnReplace" ${pick < 0 ? 'disabled' : ''}>${go}</button>${o.type === 'card' ? `<button class="gbtn alt" id="btnDecline">${t('deck.decline')}</button>` : ''}<button class="gbtn alt" id="btnBack">${t('pick.back')}</button></div>`;
+    $('deck').querySelectorAll('[data-r]').forEach(el => el.addEventListener('click', () => { const i = +el.dataset.r; if (!fits(run.deck[i])) return; pick = i; sfx.tap(); draw(); }));
+    on('btnReplace', () => { if (pick < 0) return; sfx.tap(); if (o.type === 'upgrade' && run.deck[pick].lvl === 2) return showEvo(o, pick); if (take(run, o, pick) === false) return; saveAll(); afterTake(); });
+    if ($('btnDecline')) on('btnDecline', () => { sfx.tap(); take(run, null); saveAll(); afterTake(); });
+    on('btnBack', () => { sfx.tap(); showReward(); });
+  };
+  draw();
+}
+// level 3: the card becomes one of its two evolutions
+function showEvo(o, index) {
+  mode = 'deck'; show('deck'); let pick = '';
+  const c = run.deck[index];
+  const draw = () => {
+    const opt = (e) => `<div class="panel opt evoOpt ${pick === e ? 'sel' : ''}" data-e="${e}"><span class="evo big">${e === 'b' ? 'II' : 'I'}</span><h4>${t(`evo.${c.id}.${e}`)}</h4><p>${t(`evod.${c.id}.${e}`)}</p></div>`;
+    $('deck').innerHTML = `<h1 class="title" style="margin-top:2vh;font-size:28px">${t('evo.title')}</h1><div class="sub">${t('evo.hint')}</div>
+      <div class="panel" style="display:flex;gap:12px;align-items:center;padding:10px 14px;margin-top:12px;width:min(350px,92vw)"><div style="width:70px">${cardEl({ ...c, lvl: 3, evo: pick || 'a' })}</div><div><b>${t('card.' + c.id)}</b><div class="sub" style="text-align:left">${t('cardd.' + c.id)}</div></div></div>
+      <div class="opts">${opt('a')}${opt('b')}</div>
+      <div class="stack" style="margin-top:16px"><button class="gbtn gold" id="btnEvo" ${pick ? '' : 'disabled'}>${pick ? t(`evo.${c.id}.${pick}`) : t('reward.take')}</button><button class="gbtn alt" id="btnBack">${t('pick.back')}</button></div>`;
+    $('deck').querySelectorAll('[data-e]').forEach(el => el.addEventListener('click', () => { pick = el.dataset.e; sfx.tap(); draw(); }));
+    on('btnEvo', () => { if (!pick) return; sfx.win(); take(run, o, index, pick); saveAll(); afterTake(); });
+    on('btnBack', () => { sfx.tap(); showDeck(o); });
   };
   draw();
 }
@@ -285,11 +339,10 @@ function showEnd() {
   mode = 'end'; show('end');
   const won = run.won, f = !won ? current(run) : null;
   const base = meta.base, bar = Array.from({ length: BASE_MAX }, (_, i) => `<i class="${i < base - 1 ? 'on' : i === base - 1 ? 'new' : ''}"></i>`).join('');
-  const unl = run.unlockedNow.map(id => `<div class="panel" style="display:flex;gap:12px;align-items:center;padding:10px;width:min(350px,92vw);margin-top:10px"><div style="width:62px">${cardEl({ id, lvl: 1 })}</div><div><span class="tag2" style="background:#e8a530">${t('end.unlocked')}</span><div><b>${t('card.' + id)}</b></div></div></div>`).join('');
   $('end').innerHTML = `<h1 class="title" style="margin-top:4vh">${won ? t('end.won') : t('end.lost')}</h1>
     ${f ? `<div class="sub">${t('end.where', run.stage + 1, t('foe.' + f.name))}</div>` : ''}
     <div class="stat"><div>${run.fights}<small>${t('end.fights')}</small></div><div>${run.relics.length}<small>${t('end.relics')}</small></div></div>
-    <div class="sub" style="margin-top:12px">${t('end.reset')}</div>${unl}
+    <div class="sub" style="margin-top:12px">${t('end.reset')}</div>
     <div class="panel" style="padding:12px;width:min(350px,92vw);margin-top:12px"><div style="display:flex;justify-content:space-between"><b>${t('end.base')}</b><span class="sub">${base}/${BASE_MAX}</span></div><div class="baseBar">${bar}</div><div class="sub" style="text-align:left;margin-top:6px">${t('end.baseHint')}</div></div>
     ${won && meta.maxStake > (run.stake || 0) ? `<div class="hint" style="margin-top:10px">${t('end.stake', meta.maxStake)}</div>` : ''}
     <div class="stack" style="margin-top:18px"><button class="gbtn gold" id="btnAgain2">${t('end.again')}</button><button class="gbtn alt" id="btnEndHome">${t('kit.home')}</button></div>`;
@@ -326,4 +379,4 @@ document.title = t('app.name');
     if (query.has('fight')) { run = newRun(meta, 7); startFight(); } else showHome();
   } catch (e) { console.error(e); $('loading').firstChild.textContent = String(e); }
 })();
-window.__k = { get mode() { return mode; }, get S() { return S; }, get run() { return run; }, meta, get V() { return V; }, play: (i, x, z) => tryPlay(i, { x, z }), playFoe: (i, x, z) => play(S, 1, i, x, z), startFight, end: (w) => { S.over = true; S.winner = w ? 0 : 1; if (w) S.flags[0] = Math.max(S.flags[0], 1); } };   // for the browser checks
+window.__k = { cards: CARDS, cost: (c) => costOf(S, 0, c), reward: (list) => { run.reward = list; choice = -1; showReward(); }, get mode() { return mode; }, get S() { return S; }, get run() { return run; }, meta, get V() { return V; }, play: (i, x, z) => tryPlay(i, { x, z }), playFoe: (i, x, z) => play(S, 1, i, x, z), startFight, end: (w) => { S.over = true; S.winner = w ? 0 : 1; if (w) S.flags[0] = Math.max(S.flags[0], 1); } };   // for the browser checks

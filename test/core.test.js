@@ -8,8 +8,10 @@ const tw = (S, team, kind, side) => S.towers.find(t => t.team === team && t.kind
 test('cards: every card is complete', () => {
   for (const [id, c] of Object.entries(CARDS)) {
     assert.ok(['unit', 'building', 'spell'].includes(c.kind), id);
-    assert.ok(c.cost >= 1 && c.cost <= 6, id);
-    if (c.kind !== 'spell') assert.ok(c.hp > 0 && c.dmg > 0 && c.rate > 0 && c.range > 0, id);
+    if (!c.token) assert.ok(c.cost >= 3 && c.cost <= 6, id);        // 3 at least: the Discount seal takes one off
+    if (c.kind !== 'spell') assert.ok(c.hp > 0, id);
+    if (c.kind === 'unit') assert.ok(c.dmg > 0 && c.rate > 0 && c.range > 0 && c.speed > 0, id);
+    if (c.kind === 'building') assert.ok(c.life > 0 && (c.spawnEvery > 0 || (c.dmg > 0 && c.rate > 0 && c.range > 0)), id);
   }
   assert.equal(START_DECK.length, 8); assert.equal(new Set(START_DECK).size, 8);
 });

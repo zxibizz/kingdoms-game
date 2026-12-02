@@ -11,14 +11,16 @@ function seedRand(s) { let a = s >>> 0 || 3; return () => ((a = (a * 1664525 + 1
 const side = (team) => (team === 0 ? 1 : -1);          // +z for the player, -z for the opponent
 const ownDepth = (team, z) => z * side(team);
 function threats(S, team) {
-  return S.units.filter(u => u.team !== team && ownDepth(team, u.z) > -0.4);
+  // past the river, or shooting one of its towers or buildings from wherever it stands (a marksman outranges a tower)
+  return S.units.filter(u => u.team !== team && !(u.down > 0) && (ownDepth(team, u.z) > -0.4 || (u.state === 'attack' && u.range > 4.6 && ownDepth(team, u.z) > -1.6)));
 }
 function cluster(list) {
   let best = null, bn = 0;
   for (const a of list) { const n = list.filter(b => Math.hypot(a.x - b.x, a.z - b.z) < 1.4).length; if (n > bn) { bn = n; best = a; } }
   return best ? { x: best.x, z: best.z, n: bn } : null;
 }
-function hand(S, team) { return S.hand[team].map((c, i) => ({ i, id: c.id, c: CARDS[c.id], cost: costOf(S, team, c.id) })); }
+function hand(S, team) { return S.hand[team].map((c, i) => ({ i, id: c.id, c: CARDS[c.id], cost: costOf(S, team, c) })); }
+const hurts = (h) => h.id === 'starfall';                     // a spell that deals damage
 
 export function think(S, B, dt) {
   B.wait -= dt;
@@ -40,11 +42,13 @@ function defend(S, B, th, H) {
   let pick = null;
   const score = (h) => {
     const c = h.c; let s = 0;
-    if (air.length) s += c.hitsAir ? 3 : (c.kind === 'spell' && h.id === 'starfall' ? 2 : -2);
-    if (crowd && crowd.n >= 3) s += (c.splash || h.id === 'starfall') ? 3 : 0;
+    if (air.length) s += c.hitsAir ? 3 : (hurts(h) ? 2 : -2);
+    if (crowd && crowd.n >= 3) s += (c.splash || hurts(h) || h.id === 'coldsnap') ? 3 : 0;
     if (heavy.length) s += c.kind === 'unit' && (c.dmg / c.rate) > 70 ? 2 : 0, s += h.id === 'gang' ? 2 : 0;
     if (c.kind === 'building') s += 1;
-    if (h.id === 'blessing') s -= 3;
+    if (h.id === 'blessing' || c.onlyStruct || h.id === 'barracks') s -= 4;       // none of these stops an attack
+    if (h.id === 'coldsnap') s += heavy.length && pressure > 1500 ? 2 : -1;
+    if (c.heal) s -= 1;
     s -= h.cost * 0.25;
     return s + (B.r() - 0.5) * (1 - B.skill) * 3;
   };
@@ -52,7 +56,7 @@ function defend(S, B, th, H) {
   if (!pick || pick.s < -1) return null;
   const tgt = crowd || th[0];
   let x, z;
-  if (pick.c.kind === 'spell') { if (pick.id === 'blessing') return null; x = tgt.x; z = tgt.z; if (!crowd || crowd.n < 2) { if (th[0].maxHp < 400) return null; } }
+  if (pick.c.kind === 'spell') { if (pick.id === 'blessing') return null; x = tgt.x; z = tgt.z; if (!crowd || crowd.n < 2) { if (th[0].maxHp < 400) return null; } if (pick.id === 'coldsnap' && pressure < 900) return null; }
   else if (pick.c.kind === 'building') { x = Math.max(-1.2, Math.min(1.2, tgt.x * 0.4)); z = sz * 3.2; }
   else { const ranged = pick.c.range > 1.2; x = tgt.x * 0.8; z = sz * Math.max(ownDepth(team, tgt.z) + (ranged ? 2.2 : 0.9), 1.3); }
   return place(S, team, pick.i, x, z);
@@ -65,16 +69,18 @@ function attack(S, B, H, e) {
   const units = H.filter(h => h.c.kind === 'unit');
   if (B.push && S.t - B.pushAt < 6) {
     const lead = S.units.find(u => u.id === B.push.lead);
-    const sup = units.filter(h => h.c.range > 1.2 || h.id === 'gang').sort((a, b) => b.cost - a.cost)[0];
+    const sup = units.filter(h => (h.c.range > 1.2 || h.id === 'gang') && !h.c.onlyStruct).sort((a, b) => b.cost - a.cost)[0];
     if (lead && sup && e >= sup.cost + 1) { B.push = null; return place(S, team, sup.i, lead.x, lead.z + sz * 1.2); }
     if (!lead) B.push = null;
     return null;
   }
   // spend a spell on a damaged tower when full
   if (e >= 9.5) {
-    const sp = H.find(h => h.id === 'starfall'), low = S.towers.filter(t => t.team !== team && t.hp > 0).sort((a, b) => a.hp - b.hp)[0];
+    const sp = H.find(hurts), low = S.towers.filter(t => t.team !== team && t.hp > 0).sort((a, b) => a.hp - b.hp)[0];
     if (sp && low && low.hp < 500) return place(S, team, sp.i, low.x, low.z);
   }
+  // a barracks at the back when there is mana to spare
+  const bar = H.find(h => h.id === 'barracks'); if (bar && e >= 8 && !S.builds.some(b => b.team === team && b.card === 'barracks')) return place(S, team, bar.i, (B.r() - 0.5) * 3, sz * 4.6);
   if (!units.length) {
     const b = H.find(h => h.c.kind === 'building'); if (b && e >= 9) return place(S, team, b.i, (B.r() - 0.5) * 2, sz * 3.4);
     return null;
@@ -95,7 +101,7 @@ function pickLane(S, team, B) {
   return B.r() < 0.5 ? -1 : 1;
 }
 function place(S, team, i, x, z) {
-  const id = S.hand[team][i].id;
+  const id = S.hand[team][i];
   // slide the point into the allowed zone if needed
   for (let k = 0; k < 8; k++) {
     if (zoneOk(S, team, id, x, z)) return play(S, team, i, x, z) ? { i, id, x, z } : null;
