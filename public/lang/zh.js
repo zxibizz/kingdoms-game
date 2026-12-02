@@ -216,7 +216,7 @@ export default {
   "seald.armor": "入场时带有抵挡 2 次攻击的护盾",
   "seal.opener": "先锋",
   "seald.opener": "始终在起手牌中",
-  "reward.newIn": "替换你 8 张牌中的一张，并且高一级",
+  "reward.newIn": "替换你 8 张牌中的一张，并以等级 2 加入",
   "reward.seal": "印记",
   "reward.upTitle": "任意卡牌",
   "reward.upDesc": "由你选卡：生命和伤害 +25%。3 级时进化",

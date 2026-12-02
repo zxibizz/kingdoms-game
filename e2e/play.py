@@ -6,7 +6,7 @@ OUT = pathlib.Path.home() / 'tmp/e2e/kingdoms'; OUT.mkdir(parents=True, exist_ok
 url = sys.argv[1] if len(sys.argv) > 1 else None
 srv = None
 if not url:
-    env = dict(os.environ, PORT='18491')
+    env = dict(os.environ, PORT='18491', PATH=os.path.expanduser('~/.local/node/bin') + ':' + os.environ['PATH'])
     srv = subprocess.Popen(['node', 'server/server.js'], cwd=pathlib.Path(__file__).parent.parent, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(1.2); url = 'http://127.0.0.1:18491/'
 errs = []; played = 0; mode = after = None

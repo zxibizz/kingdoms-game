@@ -78,9 +78,9 @@ export function afterFight(run, meta, won, rand = Math.random) {
 }
 
 export const canUpgrade = (card) => card.lvl < 3;
-// a new card comes one level above the card it replaces, level 2 at most (so taking it is growth too, like an
+// a new card comes at level 2 whatever it replaces (so taking it instead of a level-1 card is growth too, like an
 // upgrade); the old card's evolution and seal go with the old card
-export const newLevel = (card) => Math.min(2, card.lvl + 1);
+export const newLevel = () => 2;
 export const sealFits = (seal, card) => sealOk(seal, card.id) && card.seal !== seal;
 export function offer(run, meta, rand = Math.random) {
   const inDeck = new Set(run.deck.map(c => c.id)), pickOne = (a) => a[Math.floor(rand() * a.length)];

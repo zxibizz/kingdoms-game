@@ -216,7 +216,7 @@ export default {
   "seald.armor": "Kommt mit einem Schild gegen 2 Treffer",
   "seal.opener": "Vorhut",
   "seald.opener": "Immer in der Starthand",
-  "reward.newIn": "Ersetzt eine deiner 8 Karten und kommt eine Stufe höher",
+  "reward.newIn": "Ersetzt eine deiner 8 Karten und kommt auf Stufe 2",
   "reward.seal": "Siegel",
   "reward.upTitle": "Beliebige Karte",
   "reward.upDesc": "Du wählst die Karte: +25 % Gesundheit und Schaden. Stufe 3 ist eine Evolution",

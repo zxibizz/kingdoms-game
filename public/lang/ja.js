@@ -216,7 +216,7 @@ export default {
   "seald.armor": "2撃を防ぐ盾つきで登場する",
   "seal.opener": "先陣",
   "seald.opener": "最初の手札に必ず入る",
-  "reward.newIn": "8枚のうち1枚と入れ替わり、レベルが1つ上がる",
+  "reward.newIn": "8枚のうち1枚と入れ替わり、レベル2で入る",
   "reward.seal": "刻印",
   "reward.upTitle": "好きなカード",
   "reward.upDesc": "カードを選ぶ: 体力とダメージ+25%。レベル3で進化",

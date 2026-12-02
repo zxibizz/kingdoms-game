@@ -3,7 +3,7 @@ and a run saved by 0.2.0.   pwpy e2e/rewards.py   Screenshots: ~/tmp/e2e/kingdom
 import json, os, subprocess, sys, time, pathlib
 from playwright.sync_api import sync_playwright
 OUT = pathlib.Path.home() / 'tmp/e2e/kingdoms'; OUT.mkdir(parents=True, exist_ok=True)
-srv = subprocess.Popen(['node', 'server/server.js'], cwd=pathlib.Path(__file__).parent.parent, env=dict(os.environ, PORT='18492'), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+srv = subprocess.Popen(['node', 'server/server.js'], cwd=pathlib.Path(__file__).parent.parent, env = dict(os.environ, PORT='18492', PATH=os.path.expanduser('~/.local/node/bin') + ':' + os.environ['PATH']), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 time.sleep(1.2); url = 'http://127.0.0.1:18492/'
 errs, fails = [], []
 def check(ok, what):

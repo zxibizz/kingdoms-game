@@ -216,7 +216,7 @@ export default {
   "seald.armor": "Wchodzi z tarczą na 2 ciosy",
   "seal.opener": "Straż przednia",
   "seald.opener": "Zawsze w kartach na starcie",
-  "reward.newIn": "Zastępuje jedną z twoich 8 kart i jest o poziom wyżej",
+  "reward.newIn": "Zastępuje jedną z twoich 8 kart i wchodzi na poziomie 2",
   "reward.seal": "Pieczęć",
   "reward.upTitle": "Dowolna karta",
   "reward.upDesc": "Sam wybierasz kartę: +25% zdrowia i obrażeń. Poziom 3 to ewolucja",

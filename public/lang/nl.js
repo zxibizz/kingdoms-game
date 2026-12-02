@@ -216,7 +216,7 @@ export default {
   "seald.armor": "Komt binnen met een schild tegen 2 slagen",
   "seal.opener": "Voorhoede",
   "seald.opener": "Altijd in de beginhand",
-  "reward.newIn": "Vervangt een van je 8 kaarten en komt een niveau hoger",
+  "reward.newIn": "Vervangt een van je 8 kaarten en komt op niveau 2",
   "reward.seal": "Zegel",
   "reward.upTitle": "Elke kaart",
   "reward.upDesc": "Jij kiest de kaart: +25% gezondheid en schade. Niveau 3 is een evolutie",

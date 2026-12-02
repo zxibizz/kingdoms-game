@@ -216,7 +216,7 @@ export default {
   "seald.armor": "2번 막는 방어막을 두르고 나온다",
   "seal.opener": "선봉",
   "seald.opener": "항상 시작 패에 들어온다",
-  "reward.newIn": "8장 중 한 장을 대체하고 한 레벨 높게 나온다",
+  "reward.newIn": "8장 중 한 장을 대체하고 레벨 2로 나온다",
   "reward.seal": "인장",
   "reward.upTitle": "아무 카드",
   "reward.upDesc": "카드를 직접 고른다: 체력과 공격력 +25%. 레벨 3은 진화",

@@ -216,7 +216,7 @@ export default {
   "seald.armor": "2 vuruşa karşı kalkanla girer",
   "seal.opener": "Öncü",
   "seald.opener": "Hep açılış elinde",
-  "reward.newIn": "8 kartından birinin yerine geçer ve bir seviye yüksek gelir",
+  "reward.newIn": "8 kartından birinin yerine geçer ve 2. seviyeyle gelir",
   "reward.seal": "Mühür",
   "reward.upTitle": "Herhangi bir kart",
   "reward.upDesc": "Kartı sen seçersin: +%25 can ve hasar. 3. seviye bir evrimdir",

@@ -45,7 +45,7 @@ const SCREENS = ['home', 'map', 'battle', 'reward', 'deck', 'end', 'pause'];
 // a seal's mark on a card: a sign in a coloured dot (U+FE0E keeps the signs as text, not emoji)
 const SEAL = { cheap: ['−1', '#2f9e55'], twin: ['×2', '#3a80f0'], blast: ['✸\uFE0E', '#e0662a'], drop: ['⚑\uFE0E', '#8a5ad8'], rime: ['❄\uFE0E', '#3aa8d8'], leech: ['♥\uFE0E', '#d83a5a'], echo: ['↻\uFE0E', '#c08a1a'], armor: ['◆\uFE0E', '#6a7a9a'], opener: ['①\uFE0E', '#b0407a'] };
 const sealEl = (id, big = false) => `<span class="seal${big ? ' big' : ''}" style="background:${SEAL[id][1]}">${SEAL[id][0]}</span>`;
-function show(id) { for (const s of SCREENS) $(s).hidden = s !== id && !(id === 'pause' && s === 'battle'); $('bars').hidden = !(id === 'battle' || id === 'pause'); }
+function show(id) { $('sheet').hidden = true; for (const s of SCREENS) $(s).hidden = s !== id && !(id === 'pause' && s === 'battle'); $('bars').hidden = !(id === 'battle' || id === 'pause'); }
 function layout() {
   const top = win.top || 0, bot = win.insets ? win.insets.b : 0;
   document.documentElement.style.setProperty('--top', top + 'px'); document.documentElement.style.setProperty('--bot', bot + 'px');
@@ -69,8 +69,9 @@ function newDemo() {
 function cardEl(c, { w = '', hidden = false, idx = -1, cost = true } = {}) {
   const k = CARDS[c.id], img = portraits[c.id], lvl = c.lvl || 1;
   const art = k.kind === 'spell' ? `<div class="spellArt ${c.id}"></div>` : (img ? `<img src="${img}" alt="">` : '');
-  const dots = [1, 2, 3].map(i => `<b class="${i <= lvl ? (lvl === 3 ? 'max' : 'on') : ''}"></b>`).join('');
-  const marks = (c.seal ? sealEl(c.seal) : '') + (lvl >= 3 ? `<span class="evo">${c.evo === 'b' ? 'II' : 'I'}</span>` : '');
+  // level dots; at level 3 the third is the evolution's mark (I or II)
+  const dots = lvl >= 3 ? `<b class="max"></b><b class="max"></b><span class="evo">${c.evo === 'b' ? 'II' : 'I'}</span>` : [1, 2, 3].map(i => `<b class="${i <= lvl ? 'on' : ''}"></b>`).join('');
+  const marks = c.seal ? sealEl(c.seal) : '';
   return `<div class="kc${hidden ? ' hid' : ''}" ${idx >= 0 ? `data-i="${idx}"` : ''} style="${w}"><div class="cf">${art}<div class="lv">${dots}</div>${cost ? `<div class="gem"><span>${cardCost(c)}</span></div>` : ''}${hidden ? '' : marks}</div><div class="nm">${t('card.' + c.id)}</div></div>`;
 }
 const cardKey = (c) => (c ? c.id + c.lvl + (c.evo || '') + (c.seal || '') : '');
@@ -129,9 +130,9 @@ function hud() {
 function banner(text, small = false) { const b = $('banner'); b.hidden = false; b.classList.toggle('small', small); b.firstChild.textContent = text; b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); }
 let fxSeen = 0;
 function sounds() {
-  if (S.fx.length < fxSeen) fxSeen = 0;
-  for (let i = fxSeen; i < S.fx.length; i++) { const f = S.fx[i]; if (f.kind === 'hit') sfx.hit(); if (f.kind === 'towerDown') sfx.tower(); if (f.kind === 'starfall' || f.kind === 'blessing' || f.kind === 'coldsnap') sfx.spell(); if (f.kind === 'blast' || f.kind === 'slam') sfx.boom(); if (f.kind === 'loot' || f.kind === 'rise') sfx.chime(); }
-  fxSeen = S.fx.length;
+  if (S.fxBase + S.fx.length < fxSeen) fxSeen = 0;
+  for (let i = Math.max(0, fxSeen - S.fxBase); i < S.fx.length; i++) { const f = S.fx[i]; if (f.kind === 'hit') sfx.hit(); if (f.kind === 'towerDown') sfx.tower(); if (f.kind === 'starfall' || f.kind === 'blessing' || f.kind === 'coldsnap') sfx.spell(); if (f.kind === 'blast' || f.kind === 'slam') sfx.boom(); if (f.kind === 'loot' || f.kind === 'rise') sfx.chime(); }
+  fxSeen = S.fxBase + S.fx.length;
 }
 function fightOver() {
   ended = true; sel = -1; drag = null; V.setGhost(S, null);
@@ -300,7 +301,7 @@ function afterTake() { choice = -1; if (run.over && run.won) { finishWon(run, me
 function showDeck(o) {
   mode = 'deck'; show('deck'); let pick = -1;
   const fits = (c) => (o.type === 'card' ? true : o.type === 'upgrade' ? canUpgrade(c) : sealFits(o.id, c));
-  const head = o.type === 'card' ? `<div style="width:70px">${cardEl({ id: o.id, lvl: 1 })}</div><div><b>${t('card.' + o.id)}</b><div class="sub" style="text-align:left">${t('cardd.' + o.id)}</div></div>`
+  const head = o.type === 'card' ? `<div style="width:70px">${cardEl({ id: o.id, lvl: 2 })}</div><div><b>${t('card.' + o.id)}</b><div class="sub" style="text-align:left">${t('cardd.' + o.id)}</div></div>`
     : o.type === 'seal' ? `${sealEl(o.id, true)}<div><b>${t('seal.' + o.id)}</b><div class="sub" style="text-align:left">${t('seald.' + o.id)}</div></div>`
     : `<div class="relicBig up" style="width:44px;height:44px;font-size:20px">▲︎</div><div><b>${t('reward.upTitle')}</b><div class="sub" style="text-align:left">${t('pick.upHint')}</div></div>`;
   const draw = () => {

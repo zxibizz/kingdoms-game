@@ -3,7 +3,7 @@ Run after changing a unit's look (model, weapon, scale, attack pose). Needs Chro
 import base64, os, pathlib, subprocess, time
 from playwright.sync_api import sync_playwright
 ROOT = pathlib.Path(__file__).resolve().parent.parent; OUT = ROOT / 'public/assets/cards'; OUT.mkdir(parents=True, exist_ok=True)
-env = dict(os.environ, PORT='18502')
+env = dict(os.environ, PORT='18502', PATH=os.path.expanduser('~/.local/node/bin') + ':' + os.environ['PATH'])
 srv = subprocess.Popen(['node', 'server/server.js'], cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); time.sleep(1.2)
 try:
     with sync_playwright() as p:

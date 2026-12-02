@@ -216,7 +216,7 @@ export default {
   "seald.armor": "Entra con uno scudo contro 2 colpi",
   "seal.opener": "Avanguardia",
   "seald.opener": "Sempre nella mano iniziale",
-  "reward.newIn": "Sostituisce una delle tue 8 carte e arriva di un livello più alta",
+  "reward.newIn": "Sostituisce una delle tue 8 carte e arriva al livello 2",
   "reward.seal": "Sigillo",
   "reward.upTitle": "Qualsiasi carta",
   "reward.upDesc": "Scegli tu la carta: +25% salute e danno. Il livello 3 è un'evoluzione",

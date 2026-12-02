@@ -82,7 +82,7 @@ export function newFight(opts = {}) {
     boss: opts.boss || null, relics: opts.relics || [[], []],
     energy: (opts.startEnergy || [5, 5]).slice(), regen: (opts.regen || [1, 1]).slice(), power: (opts.power || [1, 1]).slice(), played: [0, 0],
     decks, hand: decks.map(d => d.slice(0, HAND)), queue: decks.map(d => d.slice(HAND)),
-    towers: [], units: [], builds: [], shots: [], zones: [], fx: [], flags: [0, 0], log: [],
+    towers: [], units: [], builds: [], shots: [], zones: [], fx: [], fxBase: 0, flags: [0, 0], log: [],   // fx: the last events; fxBase: how many older ones were dropped
     bossTimer: 35,
   };
   if (S.boss === 'baron') S.regen[1] *= 1.15;
@@ -132,8 +132,8 @@ export function play(S, team, i, x, z) {
   if (S.energy[team] + 1e-9 < cost || !zoneOk(S, team, h, x, z)) return false;
   S.energy[team] -= cost; S.played[team]++;
   // cycle: the next card fills the slot, the played one goes to the back of the queue (Echo: to its front)
-  S.hand[team][i] = S.queue[team].shift();
-  if (h.seal === 'echo') S.queue[team].unshift(h); else S.queue[team].push(h);
+  if (h.seal === 'echo') { const next = S.queue[team].shift(); S.queue[team].unshift(h); S.hand[team][i] = next || S.queue[team].shift(); }
+  else { S.queue[team].push(h); S.hand[team][i] = S.queue[team].shift(); }
   spawn(S, team, h, 0, x, z);
   S.log.push({ t: S.t, team, card: h.id, x, z });
   return true;
@@ -171,13 +171,14 @@ export function spawn(S, team, card, lvl, x, z, count = 0, extra = null) {
 const tokens = (S, team) => S.units.reduce((n, u) => n + (u.team === team && u.token && u.hp > 0 ? 1 : 0), 0);
 // summoned units: plain (no evolution, no seal), at the summoner's level, up to the side's cap
 function summon(S, team, id, lvl, x, z, n, owner = 0) {
-  const out = [];
+  const out = [], c = CARDS[id];
+  if (!c.air && !c.swims && Math.abs(z) < RIVER + 0.2 && !onBridge(x)) z = (team === 0 ? 1 : -1) * (RIVER + 0.25);   // not in the water: on its own bank
   for (let i = 0; i < n && tokens(S, team) < TOKEN_CAP; i++) out.push(...spawn(S, team, { id, lvl }, 0, Math.max(-W + 0.3, Math.min(W - 0.3, x + (i ? 0.45 : 0))), z, 1, { token: true, owner }));
   return out;
 }
 function castSpell(S, team, k, ek, seal, x, z, m) {
   const id = k.id, c = CARDS[id];
-  S.fx.push({ t: S.t, kind: id, x, z, team, r: c.radius });
+  S.fx.push({ t: S.t, kind: id, x, z, team, r: c.radius, life: id === 'coldsnap' ? c.freeze * m : 0 });
   if (id === 'blessing') {
     for (const u of S.units) if (u.team === team && !(u.down > 0) && Math.hypot(u.x - x, u.z - z) <= c.radius + u.r) {
       u.hp = Math.min(u.maxHp, u.hp + c.heal * m);
@@ -187,16 +188,17 @@ function castSpell(S, team, k, ek, seal, x, z, m) {
     return [];
   }
   if (id === 'coldsnap') {
+    const fr = c.freeze * m;                                                // a level makes the freeze longer
     for (const e of enemiesIn(S, team, x, z, c.radius, true)) {
-      e.stun = Math.max(e.stun || 0, c.freeze); e.frozen = Math.max(e.frozen || 0, c.freeze);
+      e.stun = Math.max(e.stun || 0, fr); e.frozen = Math.max(e.frozen || 0, fr);
       if (ek === 'coldsnap:b') e.shard = { dmg: 150 * m, team };          // Shards: hurt when the ice breaks
     }
-    if (ek === 'coldsnap:a') S.zones.push({ id: S.seq++, kind: 'ice', team, x, z, r: c.radius, t: c.freeze + 4, acc: 0, dps: 0 });   // Ice Field
+    if (ek === 'coldsnap:a') S.zones.push({ id: S.seq++, kind: 'ice', team, x, z, r: c.radius, t: fr + 4, acc: 0, dps: 0 });   // Ice Field
     return [];
   }
   for (const e of enemiesIn(S, team, x, z, c.radius, true)) {
     hurt(S, e, e.kind ? c.dmg * m * c.towerShare : c.dmg * m, team);
-    if (!e.structure) {
+    if (!e.structure && alive(e)) {
       if (ek === 'starfall:a') e.stun = Math.max(e.stun, 1);              // Daze
       if (S.relics[team].includes('slowSpells')) e.slow = Math.max(e.slow, 2);
       if (seal === 'rime') e.slow = Math.max(e.slow, 2);
@@ -222,7 +224,7 @@ function hurt(S, e, amount, byTeam, src = null, dot = false) {
   if (!dot) {
     if (e.blocks > 0) { e.blocks--; S.fx.push({ t: S.t, kind: 'block', x: e.x, z: e.z }); return; }
     if (e.ek === 'knight:a' && ++e.hits % 3 === 0) { S.fx.push({ t: S.t, kind: 'block', x: e.x, z: e.z }); return; }   // Bulwark: every third hit
-    if (e.ek === 'shield:a' && src && !src.structure && src.range <= 1.2 && alive(src)) { S.fx.push({ t: S.t, kind: 'thorn', x: src.x, z: src.z }); hurt(S, src, 35 * levelScale(e.lvl), e.team); }   // Thorns
+    if (e.ek === 'shield:a' && src && !src.structure && src.range <= 1.2 && alive(src)) { S.fx.push({ t: S.t, kind: 'thorn', x: src.x, z: src.z }); hurt(S, src, 35 * levelScale(e.lvl), e.team); if (!alive(e)) return; }   // Thorns (the attacker's own blast may fell him: then he is down already)
   }
   const dealt = Math.min(amount, e.hp);
   e.hp -= amount;
@@ -320,12 +322,13 @@ function moveToward(S, u, tx, tz, stopAt, dt) {
   }
   const dx = gx - u.x, dz = gz - u.z, d = Math.hypot(dx, dz);
   if (d <= stopAt) return true;
-  const sp = speedOf(u) * dt, k = Math.min(1, sp / d);
+  const sp = speedOf(u) * dt, k = Math.min(1, sp / d), pz = Math.abs(u.z) >= RIVER ? u.z : Math.sign(u.z) * RIVER;   // pz: the bank it is on
   u.x += dx * k; u.z += dz * k; u.face = Math.atan2(dx, dz);
-  // ground units keep off the water
+  // ground units keep off the water: on a bridge they are held to its width, anywhere else they stay on their bank
   if (!wades && Math.abs(u.z) < RIVER) {
-    const bx = BRIDGES.reduce((a, b) => (Math.abs(b - u.x) < Math.abs(a - u.x) ? b : a));
-    if (Math.abs(u.x - bx) > BRIDGE_HALF) u.x = bx + Math.sign(u.x - bx) * BRIDGE_HALF;
+    const bx = BRIDGES.reduce((a, b) => (Math.abs(b - u.x) < Math.abs(a - u.x) ? b : a)), off = Math.abs(u.x - bx) - BRIDGE_HALF;
+    if (off > 0.3) u.z = (pz > 0 || (pz === 0 && u.team === 0) ? 1 : -1) * RIVER;
+    else if (off > 0) u.x = bx + Math.sign(u.x - bx) * BRIDGE_HALF;
   }
   return false;
 }
@@ -354,7 +357,7 @@ export function step(S, dt = STEP) {
   // units
   for (const u of S.units) {
     if (u.hp <= 0) continue;
-    if (u.down > 0) { u.down -= dt; if (u.down <= 0) { u.down = 0; u.hp = u.maxHp * 0.5; u.state = 'idle'; u.cd = 0.5; S.fx.push({ t: S.t, kind: 'rise', x: u.x, z: u.z, team: u.team }); } continue; }
+    if (u.down > 0) { u.down -= dt; if (u.down <= 0) { u.down = 0; u.hp = u.maxHp * 0.5; u.state = 'idle'; u.cd = 0.5; u.stun = u.slow = u.frozen = 0; u.burn = u.kb = u.shard = null; S.fx.push({ t: S.t, kind: 'rise', x: u.x, z: u.z, team: u.team }); } continue; }
     if (u.deployT > 0) { u.deployT -= dt; continue; }
     status(S, u, dt);
     if (!alive(u)) continue;
@@ -391,8 +394,8 @@ export function step(S, dt = STEP) {
       summon(S, b.team, sw ? 'knight' : 'gang', b.lvl, b.x - (two ? 0.22 : 0), b.z + sz * (b.r + 0.35), two ? 2 : 1, b.id);
     }
     if (!b.dmg) continue;
-    b.cd -= dt;
-    if (b.cd <= 0) { const e = nearestFoe(S, b, b.range, b.minRange); if (e) { b.cd = b.rate; b.atkT = S.t; b.face = Math.atan2(e.x - b.x, e.z - b.z); attack(S, b, e); if (b.ek === 'catapult:a' || b.ek === 'watchtower:a') { const e2 = nearestFoe(S, b, b.range, b.minRange, e); if (e2 || b.splash) attack(S, b, e2 || e, b.splash ? 0.6 : 0); } } }
+    b.cd -= dt;   // Two Stones, Double Shot: a second shot at another enemy; the tower's second arrow at the same one is half as strong
+    if (b.cd <= 0) { const e = nearestFoe(S, b, b.range, b.minRange); if (e) { b.cd = b.rate; b.atkT = S.t; b.face = Math.atan2(e.x - b.x, e.z - b.z); attack(S, b, e); if (b.ek === 'catapult:a' || b.ek === 'watchtower:a') { const e2 = nearestFoe(S, b, b.range, b.minRange, e), sh = attack(S, b, e2 || e, b.splash ? 0.6 : 0.12); if (!e2 && !b.splash) sh.dmg *= 0.5; } } }
   }
   // towers
   for (const t of S.towers) {
@@ -409,7 +412,7 @@ export function step(S, dt = STEP) {
   S.shots = S.shots.filter(s => !s.done);
   S.units = S.units.filter(u => u.hp > 0);
   S.builds = S.builds.filter(b => b.hp > 0);
-  if (S.fx.length > 200) S.fx.splice(0, S.fx.length - 200);
+  if (S.fx.length > 200) { const cut = S.fx.length - 200; S.fx.splice(0, cut); S.fxBase += cut; }
 }
 // timers on a unit that run whether it can act or not
 function status(S, u, dt) {
@@ -460,7 +463,7 @@ function retarget(S, u, tgt) {
 }
 function nearestFoe(S, a, range, minRange, not = null) {
   let best = null, bd = 1e9;
-  for (const e of S.units) if (e !== not && e.team !== a.team && canHit(a, e) && !(a.kind && e.stealth)) { const d = Math.hypot(e.x - a.x, e.z - a.z); if (d <= range + e.r && d >= minRange && d < bd) { bd = d; best = e; } }   // Shadow: towers do not see him
+  for (const e of S.units) if (e !== not && e.team !== a.team && canHit(a, e) && !(a.structure && e.stealth)) { const d = Math.hypot(e.x - a.x, e.z - a.z); if (d <= range + e.r && d >= minRange && d < bd) { bd = d; best = e; } }   // Shadow: towers and buildings do not see him
   for (const e of S.builds) if (e !== not && e.team !== a.team && e.hp > 0) { const d = Math.hypot(e.x - a.x, e.z - a.z); if (d <= range + e.r && d >= minRange && d < bd) { bd = d; best = e; } }
   if (!a.kind) for (const e of S.towers) if (e !== not && e.team !== a.team && e.hp > 0) { const d = Math.hypot(e.x - a.x, e.z - a.z) - e.r; if (d <= range && d >= minRange && d < bd) { bd = d; best = e; } }
   return best;
@@ -474,11 +477,11 @@ function attack(S, a, e, offset = 0) {
     const slam = charging(a) && e.structure;                                                            // Run-up: the first blow stuns the structure
     hurt(S, e, dmg, a.team, a);
     if (slam && e.hp > 0) { e.stun = Math.max(e.stun || 0, 1.5); S.fx.push({ t: S.t, kind: 'slam', x: e.x, z: e.z, r: 1 }); }
-    if (!e.structure && e.hp > 0) { if (ek === 'brute:a') e.stun = Math.max(e.stun, 0.5); if (slow) e.slow = Math.max(e.slow, slow); }   // Stunner
+    if (!e.structure && alive(e)) { if (ek === 'brute:a') e.stun = Math.max(e.stun, 0.5); if (slow) e.slow = Math.max(e.slow, slow); }   // Stunner
     const wide = ek === 'brute:b' ? 0.9 : ek === 'sieger:a' ? 1.2 : 0;                                  // Wide Swing; Heavy Hand
     if (wide) { S.fx.push({ t: S.t, kind: 'swing', x: e.x, z: e.z, r: wide }); for (const o of enemiesIn(S, a.team, e.x, e.z, wide, false)) if (o !== e) hurt(S, o, o.kind ? a.dmg * 0.6 : a.dmg, a.team, a); }
     S.fx.push({ t: S.t, kind: 'hit', x: e.x, z: e.z });
-    return;
+    return null;
   }
   const sh = shoot(S, a, e, offset);
   sh.slow = slow;
@@ -491,6 +494,7 @@ function attack(S, a, e, offset = 0) {
   if (ek === 'marksman:a') { sh.pierce = true; const d = Math.hypot(sh.tx - a.x, sh.tz - a.z) || 1; sh.px = sh.tx + (sh.tx - a.x) / d * 1.5; sh.pz = sh.tz + (sh.tz - a.z) / d * 1.5; }   // Piercing
   if (ek === 'marksman:b') sh.stun = 0.8;                                                               // Stun Bolt
   if (ek === 'catapult:b') sh.fire = 3;                                                                 // Burning Stones
+  return sh;
 }
 function shoot(S, a, e, offset) {
   const tx = e.x + (offset ? (S.rnd() - 0.5) * 2 * offset : 0), tz = e.z + (offset ? (S.rnd() - 0.5) * 2 * offset : 0);
@@ -500,10 +504,11 @@ function shoot(S, a, e, offset) {
 }
 // a shot arrives
 function land(S, s) {
+  if (s.home) return;                                             // the axe coming home: only a picture
   const src = find(S, s.src), near = [];
   const strike = (e, dmg) => {
     hurt(S, e, e.kind && (s.splash || s.pierce) ? dmg * 0.6 : dmg, s.team, src);
-    if (e.structure || e.hp <= 0) return;
+    if (e.structure || !alive(e)) return;
     if (s.stun) e.stun = Math.max(e.stun, s.stun);
     if (s.slow) e.slow = Math.max(e.slow, s.slow);
     if (s.burn) e.burn = { t: 3, acc: 0, dps: s.burn / 3, team: s.team };

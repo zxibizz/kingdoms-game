@@ -216,7 +216,7 @@ export default {
   "seald.armor": "Arrive avec un bouclier contre 2 coups",
   "seal.opener": "Avant-garde",
   "seald.opener": "Toujours dans la main de départ",
-  "reward.newIn": "Remplace l'une de tes 8 cartes et arrive un niveau plus haut",
+  "reward.newIn": "Remplace l'une de tes 8 cartes et arrive au niveau 2",
   "reward.seal": "Sceau",
   "reward.upTitle": "N'importe quelle carte",
   "reward.upDesc": "Tu choisis la carte : +25 % de vie et de dégâts. Le niveau 3 est une évolution",

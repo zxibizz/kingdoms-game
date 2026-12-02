@@ -478,7 +478,7 @@ export async function createView(host, { onProgress } = {}) {
     for (const e of dying) releaseUnit(e); dying.length = 0;
     for (const k in decalInst) decalInst[k].count = 0;
     lastShot.clear(); for (const k in shotInst) shotInst[k].count = 0; trailInst.count = 0; shotBlobInst.count = 0;
-    for (const p of pieces) freePiece(p); pieces.length = 0; for (const ps of PARTS) ps.clear(); fxSeen = S.fx.length; shake = 0;
+    for (const p of pieces) freePiece(p); pieces.length = 0; for (const ps of PARTS) ps.clear(); fxSeen = (S.fxBase || 0) + S.fx.length; shake = 0;
   }
   // Units for this fight's two decks are made before it starts (two plays of every card, the summoned ones too), so
   // none is built in the middle of it. Any other need still works: takeUnit makes one on the spot.
@@ -628,14 +628,15 @@ export async function createView(host, { onProgress } = {}) {
       lastShot.delete(id);
     }
     // the sim's events
-    if (S.fx.length < fxSeen) fxSeen = 0;
-    for (let i = fxSeen; i < S.fx.length; i++) {
+    // events are read by their running number (the sim keeps only the last 200 in S.fx)
+    if (S.fxBase + S.fx.length < fxSeen) fxSeen = 0;
+    for (let i = Math.max(0, fxSeen - S.fxBase); i < S.fx.length; i++) {
       const f = S.fx[i];
       if (f.kind === 'starfall') starfallFx(f.x, f.z, f.r);
       else if (f.kind === 'blessing') blessingFx(f.x, f.z, f.r);
       else if (f.kind === 'hit') sparks(f.x, 0.6, f.z);
       else if (f.kind === 'block') { sparks(f.x, 0.7, f.z, '#bfe6ff', 6); ringFx(f.x, f.z, 0.45, '#6fe0ff', 0.3, 0.5, 1.2); }
-      else if (f.kind === 'coldsnap') coldsnapFx(f.x, f.z, f.r);
+      else if (f.kind === 'coldsnap') coldsnapFx(f.x, f.z, f.r, f.life || 3);
       else if (f.kind === 'blast') blastFx(f.x, f.z, f.r);
       else if (f.kind === 'heal') { ringFx(f.x, f.z, f.r, f.ward ? '#6fe0ff' : LIFE, 0.6, 0.15, 1); rise(f.x, 0.2, f.z, '#c8ffc8', 4, f.r * 0.6); }
       else if (f.kind === 'summon' || f.kind === 'reap') { puffs(f.x, 0.15, f.z, 5, 0.13, puffMat, 0.3, 0.7, 0.6); ringFx(f.x, f.z, 0.5, '#b8ff9a', 0.4, 0.3, 1.2); if (f.kind === 'reap') rise(f.x, 0.3, f.z, '#b8ff9a', 8); }
@@ -650,7 +651,7 @@ export async function createView(host, { onProgress } = {}) {
       else if (f.kind === 'rise') { ringFx(f.x, f.z, 0.6, '#b8ff9a', 0.5, 0.2, 1.2); rise(f.x, 0.2, f.z, '#b8ff9a', 7); }
       else if (f.kind === 'pierce') { for (let k = 1; k <= 6; k++) sparks(f.x + (f.tx - f.x) * k / 6, 0.6, f.z + (f.tz - f.z) * k / 6, '#ffffff', 2); }
     }
-    fxSeen = S.fx.length;
+    fxSeen = S.fxBase + S.fx.length;
     for (let i = pieces.length - 1; i >= 0; i--) {
       const p = pieces[i]; p.t += dt; const a = p.t / p.life;
       if (a >= 1) { if (p.onEnd) p.onEnd(); freePiece(p); pieces.splice(i, 1); continue; }
