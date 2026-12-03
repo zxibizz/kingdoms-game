@@ -5,6 +5,8 @@ const ASSETS = [
   './',
   'ai.js',
   'assets/arena/grass.webp',
+  'assets/arena/roof.webp',
+  'assets/arena/stone.webp',
   'assets/art/bg-castle.svg',
   'assets/art/blessing.svg',
   'assets/art/coldsnap.svg',
