@@ -25,6 +25,7 @@ import { CARDS, BRIDGES, TOWERS, RIVER, STEP, DOWN_TIME, zoneOk, charging } from
 // colours since 0.4.0 (an art review against generated mock-ups): warm sun, limestone, turquoise water
 const PAL = { grass: '#86c540', path: '#f0c47c', pathEdge: '#b88a4c', water: '#45b8ec', waterDeep: '#2287d0', waterEdge: '#9fe2ff', blue: '#3a80f0', red: '#f04838', outline: '#3a2414', outer: '#74b443', fence: '#f7f2e6' };
 const US = 0.75;                                           // unit size (the owner found them too big)
+const GRASS_TILE = 2.6;                                     // world units one grass tile covers (its flowers come out ~0.1 across)
 const BS = 0.83;                                           // building size
 const CHAR = { knight: 'knight', shield: 'knight', brute: 'barbarian', axe: 'barbarian', sieger: 'barbarian', cloudmage: 'mage', battlemage: 'mage', mender: 'mage', archer: 'huntress', prowler: 'rogue_hooded', gang: 'rogue', marksman: 'rogue', lich: 'skeleton_mage', revenant: 'skeleton_warrior', servant: 'skeleton_minion' };
 const SCALE = { knight: 0.5, shield: 0.55, brute: 0.6, axe: 0.55, sieger: 0.7, cloudmage: 0.45, battlemage: 0.5, mender: 0.46, archer: 0.6, prowler: 0.47, gang: 0.4, marksman: 0.52, lich: 0.53, revenant: 0.5, servant: 0.36 };
@@ -223,9 +224,16 @@ export async function createView(host, { onProgress } = {}) {
 
   // ---------- the arena ----------
   const arena = new THREE.Group(); scene.add(arena);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(9.2, 16.8), new THREE.MeshToonMaterial({ map: groundTexture(), gradientMap: ramp }));
+  // the meadow: a painted grass tile (Nano Banana 2, made seamless) repeated at full resolution; paths and broad light
+  // and shade on a transparent layer over it
+  const grassTile = await new THREE.TextureLoader().loadAsync('assets/arena/grass.webp');
+  grassTile.colorSpace = THREE.SRGBColorSpace; grassTile.wrapS = grassTile.wrapT = THREE.RepeatWrapping; grassTile.anisotropy = 8;
+  const grassAt = (w, h, tint) => { const t = grassTile.clone(); t.repeat.set(w / GRASS_TILE, h / GRASS_TILE); t.needsUpdate = true; return new THREE.MeshToonMaterial({ map: t, color: tint, gradientMap: ramp }); };
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(9.2, 16.8), grassAt(9.2, 16.8, '#ffffff'));
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; arena.add(ground);
-  const outer = new THREE.Mesh(new THREE.PlaneGeometry(70, 70), new THREE.MeshToonMaterial({ color: PAL.outer, gradientMap: ramp })); outer.rotation.x = -Math.PI / 2; outer.position.y = -0.02; outer.receiveShadow = true; arena.add(outer);
+  const paths = new THREE.Mesh(new THREE.PlaneGeometry(9.2, 16.8), new THREE.MeshToonMaterial({ map: groundTexture(), transparent: true, depthWrite: false, gradientMap: ramp }));
+  paths.rotation.x = -Math.PI / 2; paths.position.y = 0.004; paths.receiveShadow = true; arena.add(paths);
+  const outer = new THREE.Mesh(new THREE.PlaneGeometry(70, 70), grassAt(70, 70, '#dfeccb')); outer.rotation.x = -Math.PI / 2; outer.position.y = -0.02; outer.receiveShadow = true; arena.add(outer);
   buildRiver();
   // static scenery: built as usual, then merged by material into a few meshes (plus one outline each)
   const statics = new THREE.Group();
@@ -867,38 +875,21 @@ export async function createView(host, { onProgress } = {}) {
   function easeOutCubic(x) { return 1 - Math.pow(1 - x, 3); }
   function easeInCubic(x) { return x * x * x; }
   function groundTexture() {
-    // a sunny meadow: soft light and dark patches, tufts, clumps of flowers off the paths; warm sand paths with a
-    // darker rim, a lighter middle and pebbles
+    // over the painted grass: broad soft light and shade (breaks up the tile's repeat), then the paths — honey sand with a
+    // soft shaded shoulder, a lighter crown and pebbles. Transparent everywhere else
     const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 2048; const g = cv.getContext('2d');
-    g.fillStyle = PAL.grass; g.fillRect(0, 0, 1024, 2048);
     let s = 7; const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
     const blob = (x, y, r, col) => { const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, col); gr.addColorStop(1, col.replace(/[\d.]+\)$/, '0)')); g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
-    for (let i = 0; i < 70; i++) blob(rnd() * 1024, rnd() * 2048, 90 + rnd() * 140, rnd() > 0.45 ? 'rgba(178,206,78,.42)' : 'rgba(70,140,40,.32)');
-    for (let i = 0; i < 260; i++) blob(rnd() * 1024, rnd() * 2048, 16 + rnd() * 34, rnd() > 0.5 ? 'rgba(170,205,80,.45)' : 'rgba(80,150,45,.35)');
-    g.lineCap = 'round';
-    const tuft = (x, y, k, dark, light) => { for (let j = 0; j < 4; j++) { const dx = (j - 1.5) * 3 * k; g.strokeStyle = j % 2 ? light : dark; g.lineWidth = 2.6 * k; g.beginPath(); g.moveTo(x + dx, y); g.quadraticCurveTo(x + dx * 1.6, y - 7 * k, x + dx * 2.2, y - 13 * k); g.stroke(); } };
-    for (let i = 0; i < 900; i++) tuft(rnd() * 1024, rnd() * 2048, 0.8 + rnd() * 0.6, 'rgba(56,120,36,.65)', 'rgba(150,200,70,.75)');
-    g.strokeStyle = 'rgba(205,240,140,.55)'; g.lineWidth = 1.6;
-    for (let i = 0; i < 1600; i++) { const x = rnd() * 1024, y = rnd() * 2048; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (rnd() - 0.5) * 5, y - 6 - rnd() * 6); g.stroke(); }
+    for (let i = 0; i < 46; i++) blob(rnd() * 1024, rnd() * 2048, 160 + rnd() * 220, rnd() > 0.5 ? 'rgba(255,248,170,.10)' : 'rgba(40,90,20,.09)');
     const tx = (x) => (x + 4.6) / 9.2 * 1024, tz = (z) => (z + 8.4) / 16.8 * 2048, lw = 1.05 / 9.2 * 1024;
     for (const lx of BRIDGES) {
       const x0 = tx(lx), xt = tx(Math.sign(lx) * TOWERS.sideX), zt = TOWERS.sideZ;
-      const path = (w, col, dy = 0) => { g.strokeStyle = col; g.lineWidth = w; g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath(); g.moveTo(xt, tz(-zt) + dy); g.bezierCurveTo(xt, tz(-5.2) + dy, x0, tz(-5.4) + dy, x0, tz(-4.6) + dy); g.lineTo(x0, tz(4.6) + dy); g.bezierCurveTo(x0, tz(5.4) + dy, xt, tz(5.2) + dy, xt, tz(zt) + dy); g.stroke(); };
-      path(lw + 26, 'rgba(50,100,30,.28)', 6); path(lw + 12, PAL.pathEdge); path(lw, PAL.path); path(lw * 0.55, 'rgba(255,226,160,.55)');
+      const path = (w, col, dy = 0, blur = 0) => { g.filter = blur ? `blur(${blur}px)` : 'none'; g.strokeStyle = col; g.lineWidth = w; g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath(); g.moveTo(xt, tz(-zt) + dy); g.bezierCurveTo(xt, tz(-5.2) + dy, x0, tz(-5.4) + dy, x0, tz(-4.6) + dy); g.lineTo(x0, tz(4.6) + dy); g.bezierCurveTo(x0, tz(5.4) + dy, xt, tz(5.2) + dy, xt, tz(zt) + dy); g.stroke(); };
+      path(lw + 30, 'rgba(40,80,20,.30)', 5, 8); path(lw + 10, 'rgba(176,132,74,.9)', 0, 2.5); path(lw, PAL.path, 0, 1.2); path(lw * 0.5, 'rgba(255,232,175,.45)', 0, 10);
     }
-    // pebbles and ruts on the paths, flowers in clumps of 3–7 on the grass
-    const onPath = (x, y) => { const z = (y / 2048) * 16.8 - 8.4; return Math.abs(z) < 4.7 && BRIDGES.some(b => Math.abs(x - tx(b)) < lw * 0.75); };
-    for (let i = 0; i < 700; i++) { const x = rnd() * 1024, y = rnd() * 2048; if (!onPath(x, y)) continue; g.fillStyle = rnd() > 0.5 ? 'rgba(170,125,70,.55)' : 'rgba(255,240,200,.6)'; g.beginPath(); g.ellipse(x, y, 2 + rnd() * 3, 1.5 + rnd() * 2, rnd() * 3, 0, 7); g.fill(); }
-    const fl = ['#ffffff', '#ffd84a', '#ff8ac0', '#b8a8ff', '#ffffff'];
-    for (let i = 0; i < 170; i++) {
-      const cx = rnd() * 1024, cy = rnd() * 2048, col = fl[i % fl.length], n = 3 + Math.floor(rnd() * 5);
-      for (let k = 0; k < n; k++) {
-        const x = cx + (rnd() - 0.5) * 34, y = cy + (rnd() - 0.5) * 26; if (onPath(x, y) || BRIDGES.some(b => Math.abs(x - tx(b)) < lw * 0.8 && Math.abs(y / 2048 * 16.8 - 8.4) < 4.7)) continue;
-        g.fillStyle = 'rgba(40,90,25,.35)'; g.beginPath(); g.arc(x + 1, y + 2, 4.5, 0, 7); g.fill();
-        g.fillStyle = col; for (let q = 0; q < 5; q++) { g.beginPath(); g.arc(x + Math.cos(q * 1.26) * 3.2, y + Math.sin(q * 1.26) * 3.2, 2.6, 0, 7); g.fill(); }
-        g.fillStyle = '#f2a12e'; g.beginPath(); g.arc(x, y, 1.8, 0, 7); g.fill();
-      }
-    }
+    g.filter = 'none';
+    const onPath = (x, y) => { const z = (y / 2048) * 16.8 - 8.4; return Math.abs(z) < 4.7 && BRIDGES.some(b => Math.abs(x - tx(b)) < lw * 0.42); };
+    for (let i = 0; i < 900; i++) { const x = rnd() * 1024, y = rnd() * 2048; if (!onPath(x, y)) continue; g.fillStyle = rnd() > 0.5 ? 'rgba(160,118,66,.35)' : 'rgba(255,244,210,.5)'; g.beginPath(); g.ellipse(x, y, 1.5 + rnd() * 2.5, 1.2 + rnd() * 1.8, rnd() * 3, 0, 7); g.fill(); }
     const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
   }
   function buildRiver() {

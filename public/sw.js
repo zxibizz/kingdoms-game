@@ -4,6 +4,7 @@ const VERSION = '0.6.0';
 const ASSETS = [
   './',
   'ai.js',
+  'assets/arena/grass.webp',
   'assets/art/bg-castle.svg',
   'assets/art/blessing.svg',
   'assets/art/coldsnap.svg',
