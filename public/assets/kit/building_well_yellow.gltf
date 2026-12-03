@@ -15,7 +15,7 @@
     "nodes" : [
         {
             "mesh" : 0,
-            "name" : "tree_single_B"
+            "name" : "building_well_yellow"
         }
     ],
     "materials" : [
@@ -32,7 +32,7 @@
     ],
     "meshes" : [
         {
-            "name" : "tree_single_B",
+            "name" : "building_well_yellow",
             "primitives" : [
                 {
                     "attributes" : {
@@ -63,61 +63,61 @@
         {
             "bufferView" : 0,
             "componentType" : 5126,
-            "count" : 189,
+            "count" : 1187,
             "max" : [
-                0.34244194626808167,
-                1.1126774549484253,
-                0.360063761472702
+                0.3368363678455353,
+                0.8260108828544617,
+                0.3753618001937866
             ],
             "min" : [
-                -0.34244003891944885,
-                -0.09999983757734299,
-                -0.3600638508796692
+                -0.31495729088783264,
+                -1.611560833225667e-06,
+                -0.3753618001937866
             ],
             "type" : "VEC3"
         },
         {
             "bufferView" : 1,
             "componentType" : 5126,
-            "count" : 189,
+            "count" : 1187,
             "type" : "VEC2"
         },
         {
             "bufferView" : 2,
             "componentType" : 5126,
-            "count" : 189,
+            "count" : 1187,
             "type" : "VEC3"
         },
         {
             "bufferView" : 3,
             "componentType" : 5123,
-            "count" : 660,
+            "count" : 2178,
             "type" : "SCALAR"
         }
     ],
     "bufferViews" : [
         {
             "buffer" : 0,
-            "byteLength" : 2268,
+            "byteLength" : 14244,
             "byteOffset" : 0,
             "target" : 34962
         },
         {
             "buffer" : 0,
-            "byteLength" : 1512,
-            "byteOffset" : 2268,
+            "byteLength" : 9496,
+            "byteOffset" : 14244,
             "target" : 34962
         },
         {
             "buffer" : 0,
-            "byteLength" : 2268,
-            "byteOffset" : 3780,
+            "byteLength" : 14244,
+            "byteOffset" : 23740,
             "target" : 34962
         },
         {
             "buffer" : 0,
-            "byteLength" : 1320,
-            "byteOffset" : 6048,
+            "byteLength" : 4356,
+            "byteOffset" : 37984,
             "target" : 34963
         }
     ],
@@ -129,8 +129,8 @@
     ],
     "buffers" : [
         {
-            "byteLength" : 7368,
-            "uri" : "tree_single_B.bin"
+            "byteLength" : 42340,
+            "uri" : "building_well_yellow.bin"
         }
     ]
 }

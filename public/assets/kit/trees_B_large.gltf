@@ -15,7 +15,7 @@
     "nodes" : [
         {
             "mesh" : 0,
-            "name" : "crate_long_A"
+            "name" : "trees_B_large"
         }
     ],
     "materials" : [
@@ -32,7 +32,7 @@
     ],
     "meshes" : [
         {
-            "name" : "crate_long_A",
+            "name" : "trees_B_large",
             "primitives" : [
                 {
                     "attributes" : {
@@ -63,61 +63,61 @@
         {
             "bufferView" : 0,
             "componentType" : 5126,
-            "count" : 346,
+            "count" : 1335,
             "max" : [
-                0.20000000298023224,
-                0.15000000596046448,
-                0.10000000149011612
+                0.9422738552093506,
+                1.1525464057922363,
+                0.9467577934265137
             ],
             "min" : [
-                -0.20000000298023224,
-                0,
-                -0.10000000149011612
+                -0.9069904088973999,
+                -0.022003119811415672,
+                -0.9857243895530701
             ],
             "type" : "VEC3"
         },
         {
             "bufferView" : 1,
             "componentType" : 5126,
-            "count" : 346,
+            "count" : 1335,
             "type" : "VEC2"
         },
         {
             "bufferView" : 2,
             "componentType" : 5126,
-            "count" : 346,
+            "count" : 1335,
             "type" : "VEC3"
         },
         {
             "bufferView" : 3,
             "componentType" : 5123,
-            "count" : 1566,
+            "count" : 4620,
             "type" : "SCALAR"
         }
     ],
     "bufferViews" : [
         {
             "buffer" : 0,
-            "byteLength" : 4152,
+            "byteLength" : 16020,
             "byteOffset" : 0,
             "target" : 34962
         },
         {
             "buffer" : 0,
-            "byteLength" : 2768,
-            "byteOffset" : 4152,
+            "byteLength" : 10680,
+            "byteOffset" : 16020,
             "target" : 34962
         },
         {
             "buffer" : 0,
-            "byteLength" : 4152,
-            "byteOffset" : 6920,
+            "byteLength" : 16020,
+            "byteOffset" : 26700,
             "target" : 34962
         },
         {
             "buffer" : 0,
-            "byteLength" : 3132,
-            "byteOffset" : 11072,
+            "byteLength" : 9240,
+            "byteOffset" : 42720,
             "target" : 34963
         }
     ],
@@ -129,8 +129,8 @@
     ],
     "buffers" : [
         {
-            "byteLength" : 14204,
-            "uri" : "crate_long_A.bin"
+            "byteLength" : 51960,
+            "uri" : "trees_B_large.bin"
         }
     ]
 }

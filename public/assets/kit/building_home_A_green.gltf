@@ -15,7 +15,7 @@
     "nodes" : [
         {
             "mesh" : 0,
-            "name" : "trees_A_medium"
+            "name" : "building_home_A_green"
         }
     ],
     "materials" : [
@@ -32,7 +32,7 @@
     ],
     "meshes" : [
         {
-            "name" : "trees_A_medium",
+            "name" : "building_home_A_green",
             "primitives" : [
                 {
                     "attributes" : {
@@ -63,61 +63,61 @@
         {
             "bufferView" : 0,
             "componentType" : 5126,
-            "count" : 900,
+            "count" : 1540,
             "max" : [
-                0.8899663090705872,
-                1.2748571634292603,
-                0.9411073923110962
+                0.3959798812866211,
+                0.9300001263618469,
+                0.385000079870224
             ],
             "min" : [
-                -0.8614574074745178,
-                -0.020493030548095703,
-                -0.8731716275215149
+                -0.39597994089126587,
+                -2.086162709247219e-08,
+                -0.46865156292915344
             ],
             "type" : "VEC3"
         },
         {
             "bufferView" : 1,
             "componentType" : 5126,
-            "count" : 900,
+            "count" : 1540,
             "type" : "VEC2"
         },
         {
             "bufferView" : 2,
             "componentType" : 5126,
-            "count" : 900,
+            "count" : 1540,
             "type" : "VEC3"
         },
         {
             "bufferView" : 3,
             "componentType" : 5123,
-            "count" : 1440,
+            "count" : 3033,
             "type" : "SCALAR"
         }
     ],
     "bufferViews" : [
         {
             "buffer" : 0,
-            "byteLength" : 10800,
+            "byteLength" : 18480,
             "byteOffset" : 0,
             "target" : 34962
         },
         {
             "buffer" : 0,
-            "byteLength" : 7200,
-            "byteOffset" : 10800,
+            "byteLength" : 12320,
+            "byteOffset" : 18480,
             "target" : 34962
         },
         {
             "buffer" : 0,
-            "byteLength" : 10800,
-            "byteOffset" : 18000,
+            "byteLength" : 18480,
+            "byteOffset" : 30800,
             "target" : 34962
         },
         {
             "buffer" : 0,
-            "byteLength" : 2880,
-            "byteOffset" : 28800,
+            "byteLength" : 6066,
+            "byteOffset" : 49280,
             "target" : 34963
         }
     ],
@@ -129,8 +129,8 @@
     ],
     "buffers" : [
         {
-            "byteLength" : 31680,
-            "uri" : "trees_A_medium.bin"
+            "byteLength" : 55348,
+            "uri" : "building_home_A_green.bin"
         }
     ]
 }

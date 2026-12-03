@@ -15,7 +15,7 @@
     "nodes" : [
         {
             "mesh" : 0,
-            "name" : "weaponrack"
+            "name" : "building_grain"
         }
     ],
     "materials" : [
@@ -32,7 +32,7 @@
     ],
     "meshes" : [
         {
-            "name" : "weaponrack",
+            "name" : "building_grain",
             "primitives" : [
                 {
                     "attributes" : {
@@ -63,61 +63,61 @@
         {
             "bufferView" : 0,
             "componentType" : 5126,
-            "count" : 84,
+            "count" : 383,
             "max" : [
-                0.10000187158584595,
-                0.23999996483325958,
-                0.06000004708766937
+                0.9366974234580994,
+                0.3937956392765045,
+                1.0467989444732666
             ],
             "min" : [
-                -0.09999999403953552,
+                -0.9369929432868958,
                 0,
-                -0.07000018656253815
+                -1.0467989444732666
             ],
             "type" : "VEC3"
         },
         {
             "bufferView" : 1,
             "componentType" : 5126,
-            "count" : 84,
+            "count" : 383,
             "type" : "VEC2"
         },
         {
             "bufferView" : 2,
             "componentType" : 5126,
-            "count" : 84,
+            "count" : 383,
             "type" : "VEC3"
         },
         {
             "bufferView" : 3,
             "componentType" : 5123,
-            "count" : 126,
+            "count" : 690,
             "type" : "SCALAR"
         }
     ],
     "bufferViews" : [
         {
             "buffer" : 0,
-            "byteLength" : 1008,
+            "byteLength" : 4596,
             "byteOffset" : 0,
             "target" : 34962
         },
         {
             "buffer" : 0,
-            "byteLength" : 672,
-            "byteOffset" : 1008,
+            "byteLength" : 3064,
+            "byteOffset" : 4596,
             "target" : 34962
         },
         {
             "buffer" : 0,
-            "byteLength" : 1008,
-            "byteOffset" : 1680,
+            "byteLength" : 4596,
+            "byteOffset" : 7660,
             "target" : 34962
         },
         {
             "buffer" : 0,
-            "byteLength" : 252,
-            "byteOffset" : 2688,
+            "byteLength" : 1380,
+            "byteOffset" : 12256,
             "target" : 34963
         }
     ],
@@ -129,8 +129,8 @@
     ],
     "buffers" : [
         {
-            "byteLength" : 2940,
-            "uri" : "weaponrack.bin"
+            "byteLength" : 13636,
+            "uri" : "building_grain.bin"
         }
     ]
 }
