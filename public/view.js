@@ -349,7 +349,7 @@ export async function createView(host, { onProgress } = {}) {
       const col = t.team === 0 ? 'blue' : 'red', n = t.kind === 'castle' ? `building_castle_${col}` : `building_tower_A_${col}`;
       const o = kitMerged(n); const s = (t.kind === 'castle' ? 1.05 : 1.15) * BS;
       const pic = towerPicture(o, t.team, s, t.kind === 'castle' ? 'castle' : 'side');
-      o.position.set(t.x, 0, t.z); o.scale.setScalar(s); o.rotation.y = t.team === 1 ? Math.PI : 0; arena.add(o);
+      o.position.set(t.x, 0, t.z); o.scale.setScalar(s); o.rotation.y = t.team === 1 ? Math.PI : 0; arena.add(o); o.updateMatrixWorld(true);
       const bb = new THREE.Box3().setFromObject(pic || o);
       const fl = new THREE.Mesh(flagGeo, flagMats[t.team]); fl.position.y = bb.max.y / s - 0.12 / s; fl.scale.setScalar(1.25 / s * (t.kind === "castle" ? 1.15 : 1)); fl.rotation.y = 0.2; fl.castShadow = true; fl.userData.flag = true; o.add(fl); if (pic) fl.visible = false;   // the picture has its own finial
       const topDz = pic ? pic.userData.fwd - (pic.userData.h - PIC_TOWER_DROP) * Math.sin(CAM_PITCH) : 0;   // the picture leans back: its top is behind the tower
@@ -840,7 +840,7 @@ export async function createView(host, { onProgress } = {}) {
     camera.position.set(0, 30, 20); camera.lookAt(0, 0, 0); camera.aspect = 1; camera.updateProjectionMatrix();
     tl('pools'); renderer.setSize(64, 64, false); shadowsDirty(); renderer.compile(scene, camera); renderer.render(scene, camera); tl('compile');
     // a burned tower's darker copy is made at the fall: compile it now too
-    for (const [, o] of towerObj) o.obj.traverse(x => { if (x.isMesh && !x.userData.outline && !x.userData.flag) { x.material = x.material.clone(); x.material.color.multiplyScalar(0.45); } });
+    for (const [, o] of towerObj) o.obj.traverse(x => { if (x.isMesh && !x.userData.outline && !x.userData.flag && !x.userData.pic) { x.material = (x.userData.orig || x.material).clone(); x.material.color.multiplyScalar(0.45); } });   // the ruin is the kit tower under the picture
     renderer.render(scene, camera);
     for (const e of units) { e.obj.visible = false; for (const a of Object.values(e.acts)) a.stop(); (unitPool.get(e.key) || unitPool.set(e.key, []).get(e.key)).push(e); }
     for (const e of blds) releaseBuilding(e);
