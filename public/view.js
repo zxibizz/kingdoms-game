@@ -27,6 +27,7 @@ const PAL = { grass: '#86c540', path: '#f0c47c', pathEdge: '#b88a4c', water: '#4
 const US = 0.75;                                           // unit size (the owner found them too big)
 const GRASS_TILE = 2.6;                                     // world units one grass tile covers (its flowers come out ~0.1 across)
 const STONE_TILE = 1.3, ROOF_TILE = 1.1, STONE_LUM = 0.644, ROOF_LUM = 0.401;   // world units per texture tile (model space), the tiles' mean linear luminance
+const PIC_CASTLE_W = 2.4, PIC_CASTLE_FWD = 0.45;              // the castle picture likewise
 const PIC_TOWER_W = 1.25, PIC_TOWER_DROP = 0.03, PIC_TOWER_FWD = 0.26;   // the side tower picture: width (world units), its bottom edge below the ground, moved toward the camera onto its pad (the picture's bottom is the base's front)
 const CAM_PITCH = Math.atan2(35, 23.95);                    // the battle camera looks down this much (the picture faces it)
 const BS = 0.83;                                           // building size
@@ -260,16 +261,20 @@ export async function createView(host, { onProgress } = {}) {
   }
   // side towers drawn as pictures (Nano Banana 2, painted from the game camera's angle): a plane facing the camera, its
   // own light painted in; the KayKit tower under it stays invisible and only casts the shadow
-  const towerPics = await Promise.all(['blue', 'red'].map(c => new THREE.TextureLoader().loadAsync(`assets/arena/tower_${c}.webp`)));
-  for (const t of towerPics) { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; }
-  const towerPicMats = towerPics.map(t => new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(1.1, 1.1, 1.1), transparent: true, alphaTest: 0.08 }));
+  const PIC = { side: { w: PIC_TOWER_W, fwd: PIC_TOWER_FWD }, castle: { w: PIC_CASTLE_W, fwd: PIC_CASTLE_FWD } };
+  for (const [kind, file] of [['side', 'tower'], ['castle', 'castle']]) {
+    const tex = await Promise.all(['blue', 'red'].map(c => new THREE.TextureLoader().loadAsync(`assets/arena/${file}_${c}.webp`)));
+    for (const t of tex) { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; }
+    PIC[kind].mats = tex.map(t => new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(1.1, 1.1, 1.1), transparent: true, alphaTest: 0.08 }));
+  }
   const proxyMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
-  function towerPicture(o, team, s) {
+  function towerPicture(o, team, s, kind) {
+    const P = PIC[kind];
     o.traverse(x => { if (!x.isMesh || x.userData.flag) return; if (x.userData.outline) { x.visible = false; x.userData.hidden = true; } else { x.userData.orig = x.material; x.material = proxyMat; } });   // kept for the ruin
-    const img = towerPics[team].image, h = PIC_TOWER_W * img.height / img.width;
-    const g = new THREE.PlaneGeometry(PIC_TOWER_W, h); g.translate(0, h / 2 - PIC_TOWER_DROP, 0);
-    const pic = new THREE.Mesh(g, towerPicMats[team]); pic.rotation.order = 'YXZ'; pic.rotation.y = team === 1 ? Math.PI : 0; pic.rotation.x = -CAM_PITCH;
-    pic.position.z = (team === 1 ? -1 : 1) * PIC_TOWER_FWD / s;   /* the red towers are turned round */ pic.scale.setScalar(1 / s); pic.castShadow = false; pic.receiveShadow = false; pic.userData.pic = true; o.add(pic); pic.userData.h = h; return pic;
+    const img = P.mats[team].map.image, h = P.w * img.height / img.width;
+    const g = new THREE.PlaneGeometry(P.w, h); g.translate(0, h / 2 - PIC_TOWER_DROP, 0);
+    const pic = new THREE.Mesh(g, P.mats[team]); pic.rotation.order = 'YXZ'; pic.rotation.y = team === 1 ? Math.PI : 0; pic.rotation.x = -CAM_PITCH;
+    pic.position.z = (team === 1 ? -1 : 1) * P.fwd / s;   /* the red towers are turned round */ pic.scale.setScalar(1 / s); pic.castShadow = false; pic.receiveShadow = false; pic.userData.pic = true; o.add(pic); pic.userData.h = h; pic.userData.fwd = P.fwd; return pic;
   }
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(9.2, 16.8), grassAt(9.2, 16.8, '#ffffff'));
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; arena.add(ground);
@@ -370,11 +375,11 @@ export async function createView(host, { onProgress } = {}) {
     for (const t of S.towers) {
       const col = t.team === 0 ? 'blue' : 'red', n = t.kind === 'castle' ? `building_castle_${col}` : `building_tower_A_${col}`;
       const o = kitMerged(n); const s = (t.kind === 'castle' ? 1.05 : 1.15) * BS;
-      const pic = t.kind !== 'castle' ? towerPicture(o, t.team, s) : null;
+      const pic = towerPicture(o, t.team, s, t.kind === 'castle' ? 'castle' : 'side');
       o.position.set(t.x, 0, t.z); o.scale.setScalar(s); o.rotation.y = t.team === 1 ? Math.PI : 0; arena.add(o);
       const bb = new THREE.Box3().setFromObject(pic || o);
       const fl = new THREE.Mesh(flagGeo, flagMats[t.team]); fl.position.y = bb.max.y / s - 0.12 / s; fl.scale.setScalar(1.25 / s * (t.kind === "castle" ? 1.15 : 1)); fl.rotation.y = 0.2; fl.castShadow = true; fl.userData.flag = true; o.add(fl); if (pic) fl.visible = false;   // the picture has its own finial
-      const topDz = pic ? PIC_TOWER_FWD - (pic.userData.h - PIC_TOWER_DROP) * Math.sin(CAM_PITCH) : 0;   // the picture leans back: its top is behind the tower
+      const topDz = pic ? pic.userData.fwd - (pic.userData.h - PIC_TOWER_DROP) * Math.sin(CAM_PITCH) : 0;   // the picture leans back: its top is behind the tower
       towerObj.set(t.id, { obj: o, pic, s, top: bb.max.y, topDz, down: 0, atkT: t.atkT ?? -9, recoil: 0, smokeT: 0, flag: fl });
     }
     shadowsDirty();
