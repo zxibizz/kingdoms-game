@@ -7,8 +7,6 @@ const ASSETS = [
   'assets/arena/castle_blue.webp',
   'assets/arena/castle_red.webp',
   'assets/arena/grass.webp',
-  'assets/arena/roof.webp',
-  'assets/arena/stone.webp',
   'assets/arena/tower_blue.webp',
   'assets/arena/tower_red.webp',
   'assets/art/bg-castle.svg',

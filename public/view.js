@@ -26,7 +26,6 @@ import { CARDS, BRIDGES, TOWERS, RIVER, STEP, DOWN_TIME, zoneOk, charging } from
 const PAL = { grass: '#86c540', path: '#f0c47c', pathEdge: '#b88a4c', water: '#45b8ec', waterDeep: '#2287d0', waterEdge: '#9fe2ff', blue: '#3a80f0', red: '#f04838', outline: '#3a2414', outer: '#74b443', fence: '#f7f2e6' };
 const US = 0.75;                                           // unit size (the owner found them too big)
 const GRASS_TILE = 2.6;                                     // world units one grass tile covers (its flowers come out ~0.1 across)
-const STONE_TILE = 1.3, ROOF_TILE = 1.1, STONE_LUM = 0.644, ROOF_LUM = 0.401;   // world units per texture tile (model space), the tiles' mean linear luminance
 const PIC_CASTLE_W = 2.4, PIC_CASTLE_FWD = 0.45;              // the castle picture likewise
 const PIC_TOWER_W = 1.25, PIC_TOWER_DROP = 0.03, PIC_TOWER_FWD = 0.26;   // the side tower picture: width (world units), its bottom edge below the ground, moved toward the camera onto its pad (the picture's bottom is the base's front)
 const CAM_PITCH = Math.atan2(35, 23.95);                    // the battle camera looks down this much (the picture faces it)
@@ -233,32 +232,6 @@ export async function createView(host, { onProgress } = {}) {
   const grassTile = await new THREE.TextureLoader().loadAsync('assets/arena/grass.webp');
   grassTile.colorSpace = THREE.SRGBColorSpace; grassTile.wrapS = grassTile.wrapT = THREE.RepeatWrapping; grassTile.anisotropy = 8;
   const grassAt = (w, h, tint) => { const t = grassTile.clone(); t.repeat.set(w / GRASS_TILE, h / GRASS_TILE); t.needsUpdate = true; return new THREE.MeshToonMaterial({ map: t, color: tint, gradientMap: ramp }); };
-  // painted surface detail for the flat-coloured KayKit buildings (trial: the side towers): masonry where a face is
-  // limestone, shingles where it is the team colour, projected from three sides (the kit has no UVs for it); only the
-  // texture's light and shade is used, so the kit's palette and the team colours stay
-  const [stoneTex, roofTex] = await Promise.all(['stone', 'roof'].map(n => new THREE.TextureLoader().loadAsync(`assets/arena/${n}.webp`)));
-  for (const t of [stoneTex, roofTex]) { t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; }
-  const detailCache = new Map();
-  function detailed(m) {
-    if (detailCache.has(m)) return detailCache.get(m);
-    const d = m.clone();
-    d.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, { stoneTex: { value: stoneTex }, roofTex: { value: roofTex } });
-      sh.vertexShader = 'varying vec3 vOP; varying vec3 vON;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vOP = position; vON = normal;');
-      sh.fragmentShader = `uniform sampler2D stoneTex; uniform sampler2D roofTex; varying vec3 vOP; varying vec3 vON;
-        float triLum(sampler2D t, vec3 p, vec3 n) { vec3 w = pow(abs(n), vec3(4.0)); w /= (w.x + w.y + w.z);
-          vec3 c = texture2D(t, p.zy).rgb * w.x + texture2D(t, p.xz).rgb * w.y + texture2D(t, p.xy).rgb * w.z; return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
-      ` + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
-        { vec3 c = diffuseColor.rgb; float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), sat = mx > 0.0 ? (mx - mn) / mx : 0.0;
-          vec3 n = normalize(vON);
-          bool team = sat > 0.5 && (c.b == mx || (c.r == mx && c.g < c.r * 0.5));
-          if (team) diffuseColor.rgb *= mix(1.0, triLum(roofTex, vOP * ${(1 / ROOF_TILE).toFixed(3)}, n) / ${ROOF_LUM}, 0.85);
-          else if (sat < 0.66 && mx > 0.2) diffuseColor.rgb *= mix(1.0, triLum(stoneTex, vOP * ${(1 / STONE_TILE).toFixed(3)}, n) / ${STONE_LUM}, 0.8);
-        }`);
-    };
-    d.customProgramCacheKey = () => 'detailed';
-    detailCache.set(m, d); return d;
-  }
   // side towers drawn as pictures (Nano Banana 2, painted from the game camera's angle): a plane facing the camera, its
   // own light painted in; the KayKit tower under it stays invisible and only casts the shadow
   const PIC = { side: { w: PIC_TOWER_W, fwd: PIC_TOWER_FWD }, castle: { w: PIC_CASTLE_W, fwd: PIC_CASTLE_FWD } };
