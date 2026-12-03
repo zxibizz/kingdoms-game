@@ -1,0 +1,24 @@
+<!doctype html><!-- packs a character rigged by Meshy into one game .glb: the mesh, the named clips cut from Meshy's clip files, one texture -->
+<script type="importmap">{"imports":{"three":"/vendor/three.module.min.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from '/vendor/jsm/loaders/GLTFLoader.js';
+import { GLTFExporter } from '/jsm/exporters/GLTFExporter.js';
+const spec = await (await fetch('/spec.json')).json();   // { model, height, texture, clips: [[file, name, t0, t1]] }
+const L = new GLTFLoader(), g = await L.loadAsync('/in/' + spec.model), root = g.scene;
+// one plain material with the base colour only: the game draws it toon-shaded anyway
+root.traverse(o => { if (!o.isMesh) return; const m = o.material; const t = m.map; t.userData.mimeType = 'image/jpeg'; o.material = new THREE.MeshStandardMaterial({ map: t, name: spec.name }); o.name = spec.name; });
+const box = new THREE.Box3().setFromObject(root, true), k = spec.height / (box.max.y - box.min.y);
+root.scale.multiplyScalar(k);                                                      // the same height as the KayKit figures, so the card scales stay comparable
+const clips = [];
+for (const [file, name, t0, t1] of spec.clips) {
+  const c = (await L.loadAsync('/in/' + file)).animations[0];
+  const fps = 30, a = Math.round((t0 ?? 0) * fps), b = Math.round((t1 ?? c.duration) * fps);
+  const s = THREE.AnimationUtils.subclip(c, name, a, b, fps);
+  // hips translation is in the armature's units: the root scale applies to it at play time, nothing to rescale here
+  clips.push(s);
+}
+const out = await new GLTFExporter().parseAsync(root, { binary: true, animations: clips, maxTextureSize: spec.texture || 1024 });
+const bytes = new Uint8Array(out); let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+window.__out = btoa(s); document.title = 'done';
+</script>

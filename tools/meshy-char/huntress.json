@@ -1,0 +1,3 @@
+{"name": "huntress", "model": "00-rigged_character.glb", "height": 2.25, "texture": 1024,
+ "clips": [["08-animation.glb", "Idle", 0, 4.0], ["12-animation.glb", "Walking_A", 0, 0.97], ["14-animation.glb", "Running_A", 0, 0.7],
+           ["16-animation.glb", "Archery_Shot", 2.3, 3.6], ["26-animation.glb", "Death_A", 0.4, 1.4]]}

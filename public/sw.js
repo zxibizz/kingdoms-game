@@ -27,6 +27,7 @@ const ASSETS = [
   'assets/cards/watchtower.png',
   'assets/chars/anims.glb',
   'assets/chars/barbarian.glb',
+  'assets/chars/huntress.glb',
   'assets/chars/knight.glb',
   'assets/chars/mage.glb',
   'assets/chars/rogue.glb',

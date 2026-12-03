@@ -26,8 +26,8 @@ import { CARDS, BRIDGES, TOWERS, RIVER, STEP, DOWN_TIME, zoneOk, charging } from
 const PAL = { grass: '#78bb3a', path: '#f0c47c', pathEdge: '#b88a4c', water: '#22c4b6', waterDeep: '#08808e', blue: '#3a80f0', red: '#f04838', outline: '#3a2414', outer: '#3e7a2c' };
 const US = 0.75;                                           // unit size (the owner found them too big)
 const BS = 0.83;                                           // building size
-const CHAR = { knight: 'knight', shield: 'knight', brute: 'barbarian', axe: 'barbarian', sieger: 'barbarian', cloudmage: 'mage', battlemage: 'mage', mender: 'mage', archer: 'rogue_hooded', prowler: 'rogue_hooded', gang: 'rogue', marksman: 'rogue', lich: 'skeleton_mage', revenant: 'skeleton_warrior', servant: 'skeleton_minion' };
-const SCALE = { knight: 0.5, shield: 0.55, brute: 0.6, axe: 0.55, sieger: 0.7, cloudmage: 0.45, battlemage: 0.5, mender: 0.46, archer: 0.5, prowler: 0.47, gang: 0.4, marksman: 0.52, lich: 0.53, revenant: 0.5, servant: 0.36 };
+const CHAR = { knight: 'knight', shield: 'knight', brute: 'barbarian', axe: 'barbarian', sieger: 'barbarian', cloudmage: 'mage', battlemage: 'mage', mender: 'mage', archer: 'huntress', prowler: 'rogue_hooded', gang: 'rogue', marksman: 'rogue', lich: 'skeleton_mage', revenant: 'skeleton_warrior', servant: 'skeleton_minion' };
+const SCALE = { knight: 0.5, shield: 0.55, brute: 0.6, axe: 0.55, sieger: 0.7, cloudmage: 0.45, battlemage: 0.5, mender: 0.46, archer: 0.6, prowler: 0.47, gang: 0.4, marksman: 0.52, lich: 0.53, revenant: 0.5, servant: 0.36 };
 const SHOW = {
   knight: ['1H_Sword', 'Badge_Shield'], shield: ['1H_Sword', 'Rectangle_Shield'], brute: ['1H_Axe', 'Barbarian_Round_Shield'], axe: ['1H_Axe'], sieger: ['2H_Axe'],
   cloudmage: ['1H_Wand'], battlemage: ['2H_Staff'], mender: ['Spellbook_open'], archer: ['1H_Crossbow'], prowler: ['Knife', 'Knife_Offhand'], gang: ['Knife'], marksman: ['2H_Crossbow'],
@@ -36,12 +36,19 @@ const SHOW = {
 const HOLD = { lich: [['Skeleton_Staff', 'handslotr']], revenant: [['Skeleton_Blade', 'handslotr'], ['Skeleton_Shield_Large_A', 'handslotl']], servant: [['Skeleton_Blade', 'handslotr']] };
 // cards that share a model with another are told apart by size, by what they hold and by a tint of the whole figure
 const TINT = { mender: '#e4ffe6', prowler: '#9c9cc0', sieger: '#ffdcb8', marksman: '#ffeec0' };
-const GLOW = { mender: 0.2 };                              // a figure lit from within: the mender is the pale one among the mages
+const GLOW = { mender: 0.2 };
+// figures of our own (0.5.0: concept by Nano Banana 2 → mesh by Trellis 2 → rig and clips by Meshy, packed by
+// tools/meshy-char): one skinned mesh with its own skeleton, clips and texture. Painted in the blue team's colours, so
+// only the red side swaps hues. hold: a KayKit thing from another file hung on a bone — [mesh, file, bone, position,
+// rotation (deg), size against the KayKit original]
+const OWN = { huntress: { hold: [['1H_Crossbow', 'rogue_hooded', 'mixamorigLeftHand', [0, 0.06, 0.02], [90, 180, 180], 1]], outline: 0.019 } };
+// an archer shoots side-on, the bow arm to the target: the figure turns by this much (radians) while the attack clip plays
+const AIM = { archer: -Math.PI / 2 };                              // a figure lit from within: the mender is the pale one among the mages
 const BODY = /_(ArmLeft|ArmRight|Body|Head|Head_Hooded|LegLeft|LegRight|Cape|Helmet|Hat|Hood|Skull|Jaw|Eyes|Cloak)$/;
 // attack clip and the moment of impact in it (seconds): from the weapon wrist's speed through the clip —
 // the end of the swing (chop, slice), the release (throw), the end of the thrust (wand), the recoil (crossbow)
 const ATTACK = {
-  knight: ['1H_Melee_Attack_Slice_Diagonal', 0.40], shield: ['1H_Melee_Attack_Chop', 0.60], brute: ['1H_Melee_Attack_Chop', 0.60], axe: ['Throw', 0.68], cloudmage: ['Spellcast_Shoot', 0.30], battlemage: ['Spellcast_Shoot', 0.30], archer: ['1H_Ranged_Shoot', 0.32], gang: ['1H_Melee_Attack_Chop', 0.60],
+  knight: ['1H_Melee_Attack_Slice_Diagonal', 0.40], shield: ['1H_Melee_Attack_Chop', 0.60], brute: ['1H_Melee_Attack_Chop', 0.60], axe: ['Throw', 0.68], cloudmage: ['Spellcast_Shoot', 0.30], battlemage: ['Spellcast_Shoot', 0.30], archer: ['Archery_Shot', 0.9], gang: ['1H_Melee_Attack_Chop', 0.60],
   sieger: ['2H_Melee_Attack_Chop', 0.85], mender: ['Spellcast_Shoot', 0.30], lich: ['Spellcast_Shoot', 0.30], revenant: ['1H_Melee_Attack_Slice_Diagonal', 0.40], servant: ['1H_Melee_Attack_Chop', 0.60], marksman: ['2H_Ranged_Shoot', 0.32], prowler: ['Dualwield_Melee_Attack_Chop', 0.88],
 };
 const BUILD = { catapult: 'building_tower_catapult', watchtower: 'building_tower_B', barracks: 'building_barracks' };
@@ -184,11 +191,29 @@ export async function createView(host, { onProgress } = {}) {
     const ol = outlineOf(mesh, 0.035); ol.frustumCulled = false; mesh.parent.add(ol);
     return src;
   }
+  const heldMat = new Map();   // the KayKit material of the thing an own figure holds, by card (userData does not survive a clone)
+  function ownCharacter(card, team) {
+    const o = OWN[CHAR[card]], src = SkeletonUtils.clone(gl[`chars/${CHAR[card]}.glb`].scene);
+    let body = null; src.traverse(n => { if (n.isSkinnedMesh) body = n; });
+    skins.set(card, body.material); body.name = 'body'; body.material = toon(body.material, team === 'blue' ? null : team);
+    body.castShadow = false; body.receiveShadow = true; body.frustumCulled = false;
+    const ol = outlineOf(body, o.outline); ol.frustumCulled = false; body.parent.add(ol);
+    src.updateMatrixWorld(true);
+    for (const [name, file, boneName, pos, rot, size] of o.hold) {
+      let bone = null, orig = null; src.traverse(n => { if (n.isBone && n.name === boneName) bone = n; });
+      const f = gl[`chars/${file}.glb`].scene; f.updateMatrixWorld(true); f.traverse(n => { if (n.name === name) orig = n; });
+      const w = new THREE.Mesh(orig.geometry, toon(orig.material, team)); w.name = 'held'; heldMat.set(card, orig.material);
+      const ws = new THREE.Vector3().setFromMatrixScale(orig.matrixWorld).x, bs = new THREE.Vector3().setFromMatrixScale(bone.matrixWorld).x;
+      w.scale.setScalar(ws / bs * size); w.position.fromArray(pos).divideScalar(bs); w.rotation.set(...rot.map(d => d * Math.PI / 180));
+      w.castShadow = false; bone.add(w); bone.add(outlineOf(w, 0.02));
+    }
+    return src;
+  }
   // the red side's figure is the blue one with the other colours: the same geometry (and outline), another texture
   const charTemplates = {};
   for (const card of Object.keys(CHAR)) {
-    const blue = charTemplates[card + ':blue'] = mergedCharacter(card, 'blue'), red = charTemplates[card + ':red'] = SkeletonUtils.clone(blue);
-    red.traverse(o => { if (o.name === 'body') o.material = toon(skins.get(card), 'red'); });
+    const own = OWN[CHAR[card]], blue = charTemplates[card + ':blue'] = (own ? ownCharacter : mergedCharacter)(card, 'blue'), red = charTemplates[card + ':red'] = SkeletonUtils.clone(blue);
+    red.traverse(o => { if (o.name === 'body') o.material = toon(skins.get(card), 'red'); if (o.name === 'held') o.material = toon(heldMat.get(card), 'red'); });
   }
   progress(0.7); tl('characters');
 
@@ -319,7 +344,7 @@ export async function createView(host, { onProgress } = {}) {
     let cloud = null;
     if (CARDS[card].air) { cloud = kitObj('cloud_small', { outline: 0.03, shadow: false }); cloud.scale.setScalar(0.42 * US); cloud.position.y = 1.2 * US; g.add(cloud); }
     const mixer = new THREE.AnimationMixer(model), acts = {};
-    for (const n of ['Idle', 'Running_A', 'Walking_A', ATTACK[card][0], 'Death_A', ...(CARDS[card].revives ? ['Death_C_Skeletons', 'Death_C_Skeletons_Resurrect'] : [])]) acts[n] = mixer.clipAction(clip(n));
+    for (const n of ['Idle', 'Running_A', 'Walking_A', ATTACK[card][0], 'Death_A', ...(CARDS[card].revives ? ['Death_C_Skeletons', 'Death_C_Skeletons_Resurrect'] : [])]) acts[n] = mixer.clipAction(OWN[CHAR[card]] ? gl[`chars/${CHAR[card]}.glb`].animations.find(c => c.name === n) : clip(n));
     for (const n of ['Death_C_Skeletons', 'Death_C_Skeletons_Resurrect']) if (acts[n]) { acts[n].setLoop(THREE.LoopOnce, 1); acts[n].clampWhenFinished = true; }
     const atk = acts[ATTACK[card][0]]; atk.setLoop(THREE.LoopOnce, 1); atk.clampWhenFinished = false;
     acts.Death_A.setLoop(THREE.LoopOnce, 1); acts.Death_A.clampWhenFinished = true;
@@ -587,6 +612,7 @@ export async function createView(host, { onProgress } = {}) {
       const w = e.attacking > 0 ? Math.min(1, e.attacking * 6, (atk.time * 8)) : 0;
       if (e.attacking > 0) e.attacking -= dt; else if (atk.isRunning()) atk.stop();
       atk.setEffectiveWeight(w);
+      if (AIM[u.card]) e.model.rotation.y = e.rface + AIM[u.card] * w;
       e.acts.Idle.setEffectiveWeight((1 - e.loco) * (1 - w)); e.acts.Walking_A.setEffectiveWeight(e.loco * (1 - run) * (1 - w)); e.acts.Running_A.setEffectiveWeight(e.loco * run * (1 - w));
       // stun: a frozen pose and stars round the head
       status(e, u, dt, y);
