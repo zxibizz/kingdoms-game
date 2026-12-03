@@ -38,8 +38,8 @@ const HOLD = { lich: [['Skeleton_Staff', 'handslotr']], revenant: [['Skeleton_Bl
 const TINT = { mender: '#e4ffe6', prowler: '#9c9cc0', sieger: '#ffdcb8', marksman: '#ffeec0' };
 const GLOW = { mender: 0.2 };
 // figures of our own (0.5.0: concept by Nano Banana 2 → mesh by Trellis 2 → rig and clips by Meshy, packed by
-// tools/meshy-char): one skinned mesh with its own skeleton, clips and texture. Painted in the blue team's colours, so
-// only the red side swaps hues. hold: a KayKit thing from another file hung on a bone — [mesh, file, bone, position,
+// tools/meshy-char): one skinned mesh with its own skeleton, clips and texture. The team colour is its blue-teal band (the
+// huntress's sash): red for the red side, a clean blue for the blue one (swapHue 'own…'). hold: a KayKit thing from another file hung on a bone — [mesh, file, bone, position,
 // rotation (deg), size against the KayKit original]
 const OWN = { huntress: { hold: [['1H_Crossbow', 'rogue_hooded', 'mixamorigLeftHand', [0, 0.06, 0.02], [90, 180, 180], 1]], outline: 0.019 } };
 // an archer shoots side-on, the bow arm to the target: the figure turns by this much (radians) while the attack clip plays
@@ -122,6 +122,10 @@ export async function createView(host, { onProgress } = {}) {
       const r = p[i], g = p[i + 1], b = p[i + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b), sat = mx ? (mx - mn) / mx : 0, v = mx / 255;
       if (team === 'blue' && mx > 60 && r === mx && sat > 0.45 && g < r * 0.62) { p[i] = 40 * v; p[i + 1] = 110 * v; p[i + 2] = 255 * v; }
       if (team === 'red' && mx > 45 && b === mx && sat > 0.22 && r < b * 0.8) { p[i] = 255 * v; p[i + 1] = 60 * v; p[i + 2] = 45 * v; }
+      if (team === 'ownred' || team === 'ownblue') {   // own figures: the team colour is the band of blue-teal (a sash), made red or a clean blue
+        const hue = mx === mn ? 0 : mx === r ? 60 * (((g - b) / (mx - mn)) % 6) : mx === g ? 60 * ((b - r) / (mx - mn) + 2) : 60 * ((r - g) / (mx - mn) + 4);
+        if (sat > 0.25 && v > 0.12 && hue >= 175 && hue <= 228) { const k = Math.min(1, v * 1.25); if (team === 'ownred') { p[i] = 255 * k; p[i + 1] = 60 * k; p[i + 2] = 45 * k; } else { p[i] = 40 * k; p[i + 1] = 110 * k; p[i + 2] = 255 * k; } }
+      }
       if (team === 'warm') {   // buildings: grey stone → warm limestone (dark #967a60 … light #ffecbe), team colours a little richer and lighter
         if (sat < 0.16 && v > 0.22) { const k = Math.min(1, (v - 0.22) / 0.62) ** 0.8; p[i] = 150 + (255 - 150) * k; p[i + 1] = 122 + (236 - 122) * k; p[i + 2] = 96 + (190 - 96) * k; }
         else if (sat > 0.4) { const avg = (r + g + b) / 3, l = 1.18; p[i] = Math.min(255, (avg + (r - avg) * 1.1) * l); p[i + 1] = Math.min(255, (avg + (g - avg) * 1.1) * l); p[i + 2] = Math.min(255, (avg + (b - avg) * 1.1) * l); }
@@ -195,7 +199,7 @@ export async function createView(host, { onProgress } = {}) {
   function ownCharacter(card, team) {
     const o = OWN[CHAR[card]], src = SkeletonUtils.clone(gl[`chars/${CHAR[card]}.glb`].scene);
     let body = null; src.traverse(n => { if (n.isSkinnedMesh) body = n; });
-    skins.set(card, body.material); body.name = 'body'; body.material = toon(body.material, team === 'blue' ? null : team);
+    skins.set(card, body.material); body.name = 'body'; body.material = toon(body.material, 'own' + team);
     body.castShadow = false; body.receiveShadow = true; body.frustumCulled = false;
     const ol = outlineOf(body, o.outline); ol.frustumCulled = false; body.parent.add(ol);
     src.updateMatrixWorld(true);
@@ -213,7 +217,7 @@ export async function createView(host, { onProgress } = {}) {
   const charTemplates = {};
   for (const card of Object.keys(CHAR)) {
     const own = OWN[CHAR[card]], blue = charTemplates[card + ':blue'] = (own ? ownCharacter : mergedCharacter)(card, 'blue'), red = charTemplates[card + ':red'] = SkeletonUtils.clone(blue);
-    red.traverse(o => { if (o.name === 'body') o.material = toon(skins.get(card), 'red'); if (o.name === 'held') o.material = toon(heldMat.get(card), 'red'); });
+    red.traverse(o => { if (o.name === 'body') o.material = toon(skins.get(card), own ? 'ownred' : 'red'); if (o.name === 'held') o.material = toon(heldMat.get(card), 'red'); });
   }
   progress(0.7); tl('characters');
 
@@ -638,7 +642,7 @@ export async function createView(host, { onProgress } = {}) {
       statusInst.count = n; statusInst.instanceMatrix.needsUpdate = true; statusInst.instanceColor.needsUpdate = true; }
     for (const [id, e] of live) if (e.kind === 'unit' && !seen.has(id)) {
       live.delete(id);
-      for (const a of Object.values(e.acts)) a.stop(); e.acts.Death_A.reset().play(); e.die = 1.0; e.body.material.emissive.setScalar(e.glow); e.body.material.color.copy(e.base);
+      for (const a of Object.values(e.acts)) a.stop(); e.acts.Death_A.reset().play(); e.die = 1.0; e.model.rotation.y = e.rface; e.body.material.emissive.setScalar(e.glow); e.body.material.color.copy(e.base);
       dying.push(e);
     }
     for (let i = dying.length - 1; i >= 0; i--) {
