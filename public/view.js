@@ -27,6 +27,8 @@ const PAL = { grass: '#86c540', path: '#f0c47c', pathEdge: '#b88a4c', water: '#4
 const US = 0.75;                                           // unit size (the owner found them too big)
 const GRASS_TILE = 2.6;                                     // world units one grass tile covers (its flowers come out ~0.1 across)
 const STONE_TILE = 1.3, ROOF_TILE = 1.1, STONE_LUM = 0.644, ROOF_LUM = 0.401;   // world units per texture tile (model space), the tiles' mean linear luminance
+const PIC_TOWER_W = 1.25, PIC_TOWER_DROP = 0.03, PIC_TOWER_FWD = 0.26;   // the side tower picture: width (world units), its bottom edge below the ground, moved toward the camera onto its pad (the picture's bottom is the base's front)
+const CAM_PITCH = Math.atan2(35, 23.95);                    // the battle camera looks down this much (the picture faces it)
 const BS = 0.83;                                           // building size
 const CHAR = { knight: 'knight', shield: 'knight', brute: 'barbarian', axe: 'barbarian', sieger: 'barbarian', cloudmage: 'mage', battlemage: 'mage', mender: 'mage', archer: 'huntress', prowler: 'rogue_hooded', gang: 'rogue', marksman: 'rogue', lich: 'skeleton_mage', revenant: 'skeleton_warrior', servant: 'skeleton_minion' };
 const SCALE = { knight: 0.5, shield: 0.55, brute: 0.6, axe: 0.55, sieger: 0.7, cloudmage: 0.45, battlemage: 0.5, mender: 0.46, archer: 0.6, prowler: 0.47, gang: 0.4, marksman: 0.52, lich: 0.53, revenant: 0.5, servant: 0.36 };
@@ -256,6 +258,19 @@ export async function createView(host, { onProgress } = {}) {
     d.customProgramCacheKey = () => 'detailed';
     detailCache.set(m, d); return d;
   }
+  // side towers drawn as pictures (Nano Banana 2, painted from the game camera's angle): a plane facing the camera, its
+  // own light painted in; the KayKit tower under it stays invisible and only casts the shadow
+  const towerPics = await Promise.all(['blue', 'red'].map(c => new THREE.TextureLoader().loadAsync(`assets/arena/tower_${c}.webp`)));
+  for (const t of towerPics) { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; }
+  const towerPicMats = towerPics.map(t => new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(1.1, 1.1, 1.1), transparent: true, alphaTest: 0.08 }));
+  const proxyMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+  function towerPicture(o, team, s) {
+    o.traverse(x => { if (!x.isMesh || x.userData.flag) return; if (x.userData.outline) { x.visible = false; x.userData.hidden = true; } else { x.userData.orig = x.material; x.material = proxyMat; } });   // kept for the ruin
+    const img = towerPics[team].image, h = PIC_TOWER_W * img.height / img.width;
+    const g = new THREE.PlaneGeometry(PIC_TOWER_W, h); g.translate(0, h / 2 - PIC_TOWER_DROP, 0);
+    const pic = new THREE.Mesh(g, towerPicMats[team]); pic.rotation.order = 'YXZ'; pic.rotation.y = team === 1 ? Math.PI : 0; pic.rotation.x = -CAM_PITCH;
+    pic.position.z = (team === 1 ? -1 : 1) * PIC_TOWER_FWD / s;   /* the red towers are turned round */ pic.scale.setScalar(1 / s); pic.castShadow = false; pic.receiveShadow = false; pic.userData.pic = true; o.add(pic); pic.userData.h = h; return pic;
+  }
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(9.2, 16.8), grassAt(9.2, 16.8, '#ffffff'));
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; arena.add(ground);
   const paths = new THREE.Mesh(new THREE.PlaneGeometry(9.2, 16.8), new THREE.MeshToonMaterial({ map: groundTexture(), transparent: true, depthWrite: false, gradientMap: ramp }));
@@ -355,11 +370,12 @@ export async function createView(host, { onProgress } = {}) {
     for (const t of S.towers) {
       const col = t.team === 0 ? 'blue' : 'red', n = t.kind === 'castle' ? `building_castle_${col}` : `building_tower_A_${col}`;
       const o = kitMerged(n); const s = (t.kind === 'castle' ? 1.05 : 1.15) * BS;
-      if (t.kind !== 'castle') o.traverse(x => { if (x.isMesh && !x.userData.outline) x.material = detailed(x.material); });
+      const pic = t.kind !== 'castle' ? towerPicture(o, t.team, s) : null;
       o.position.set(t.x, 0, t.z); o.scale.setScalar(s); o.rotation.y = t.team === 1 ? Math.PI : 0; arena.add(o);
-      const bb = new THREE.Box3().setFromObject(o);
-      const fl = new THREE.Mesh(flagGeo, flagMats[t.team]); fl.position.y = bb.max.y / s - 0.12 / s; fl.scale.setScalar(1.25 / s * (t.kind === "castle" ? 1.15 : 1)); fl.rotation.y = 0.2; fl.castShadow = true; fl.userData.flag = true; o.add(fl);
-      towerObj.set(t.id, { obj: o, s, top: bb.max.y, down: 0, atkT: t.atkT ?? -9, recoil: 0, smokeT: 0, flag: fl });
+      const bb = new THREE.Box3().setFromObject(pic || o);
+      const fl = new THREE.Mesh(flagGeo, flagMats[t.team]); fl.position.y = bb.max.y / s - 0.12 / s; fl.scale.setScalar(1.25 / s * (t.kind === "castle" ? 1.15 : 1)); fl.rotation.y = 0.2; fl.castShadow = true; fl.userData.flag = true; o.add(fl); if (pic) fl.visible = false;   // the picture has its own finial
+      const topDz = pic ? PIC_TOWER_FWD - (pic.userData.h - PIC_TOWER_DROP) * Math.sin(CAM_PITCH) : 0;   // the picture leans back: its top is behind the tower
+      towerObj.set(t.id, { obj: o, pic, s, top: bb.max.y, topDz, down: 0, atkT: t.atkT ?? -9, recoil: 0, smokeT: 0, flag: fl });
     }
     shadowsDirty();
   }
@@ -716,11 +732,12 @@ export async function createView(host, { onProgress } = {}) {
     for (const tw of S.towers) {
       const o = towerObj.get(tw.id); if (!o) continue;
       if (tw.hp <= 0) {
-        if (o.down === 0) { o.down = 1; o.flag.visible = false; puffs(tw.x, 0.6, tw.z, 14, 0.35, dustMat, 1.2, 1.0, 1.3); sparks(tw.x, 1.2, tw.z, '#ffd080', 8); shake = Math.max(shake, tw.kind === 'castle' ? 0.5 : 0.3); }
+        if (o.down === 0) { o.down = 1; o.flag.visible = false; if (o.pic) o.pic.material = o.pic.material.clone(); puffs(tw.x, 0.6, tw.z, 14, 0.35, dustMat, 1.2, 1.0, 1.3); sparks(tw.x, 1.2, tw.z, '#ffd080', 8); shake = Math.max(shake, tw.kind === 'castle' ? 0.5 : 0.3); }
         if (o.down > 0) {
           o.down = Math.max(0, o.down - dt * 1.4); const k = 1 - o.down; if (dt > 0) shadowsDirty();   // the shadow follows the crumble (0.7 s)
           o.obj.scale.set(o.s * (1 + 0.15 * k), o.s * (1 - 0.6 * easeInCubic(k)), o.s * (1 + 0.15 * k)); o.obj.position.y = -0.25 * k; o.obj.rotation.z = Math.sin(k * 9) * 0.04 * (1 - k);
-          if (o.down === 0) { o.obj.traverse(m => { if (m.isMesh && !m.userData.outline && !m.userData.flag) { m.material = m.material.clone(); m.material.color.multiplyScalar(0.45); } }); shadowsDirty(); o.down = -1; }
+          if (o.pic) o.pic.material.opacity = 1 - easeInCubic(k);   // the picture fades as it sinks; the kit tower's stump is the ruin
+          if (o.down === 0) { if (o.pic) { o.pic.visible = false; o.obj.traverse(m => { if (m.userData.orig) m.material = m.userData.orig; if (m.userData.hidden) m.visible = true; }); } o.obj.traverse(m => { if (m.isMesh && !m.userData.outline && !m.userData.flag) { m.material = m.material.clone(); m.material.color.multiplyScalar(0.45); } }); shadowsDirty(); o.down = -1; }
         }
         continue;
       }
@@ -818,7 +835,7 @@ export async function createView(host, { onProgress } = {}) {
   function bars(S) {
     // health bars: towers always, units and buildings when hurt (units at their drawn, interpolated place)
     const out = [];
-    for (const tw of S.towers) { if (tw.hp <= 0) continue; const o = towerObj.get(tw.id); const p = project(tw.x, o.top + 0.62, tw.z); /* above the pennant */ out.push({ x: p.x, y: p.y, f: tw.hp / tw.maxHp, team: tw.team, w: tw.kind === 'castle' ? 64 : 46, n: 1 }); }
+    for (const tw of S.towers) { if (tw.hp <= 0) continue; const o = towerObj.get(tw.id); const p = project(tw.x, o.top + (o.topDz ? 0.25 : 0.62), tw.z + (o.topDz || 0)); /* above the pennant (or the picture's top) */ out.push({ x: p.x, y: p.y, f: tw.hp / tw.maxHp, team: tw.team, w: tw.kind === 'castle' ? 64 : 46, n: 1 }); }
     for (const [, e] of live) {
       if (e.kind === 'unit') { const u = e.u; if (u.hp >= u.maxHp || u.down > 0) continue; const p = project(e.rx, e.obj.position.y + e.top + 0.12, e.rz); out.push({ x: p.x, y: p.y, f: u.hp / u.maxHp, team: u.team, w: u.maxHp > 1000 ? 28 : 22 }); }
       else { const b = e.b; const p = project(b.x, e.top + 0.2, b.z); out.push({ x: p.x, y: p.y, f: b.hp / b.maxHp, team: b.team, w: 26 }); }
