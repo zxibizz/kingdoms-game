@@ -68,7 +68,7 @@ function newDemo() {
 }
 function cardEl(c, { w = '', hidden = false, idx = -1, cost = true } = {}) {
   const k = CARDS[c.id], img = portraits[c.id], lvl = c.lvl || 1;
-  const art = k.kind === 'spell' ? `<div class="spellArt ${c.id}"></div>` : (img ? `<img src="${img}" alt="">` : '');
+  const art = img ? `<img src="${img}" alt="">` : '';
   // level dots; at level 3 the third is the evolution's mark (I or II)
   const dots = lvl >= 3 ? `<b class="max"></b><b class="max"></b><span class="evo">${c.evo === 'b' ? 'II' : 'I'}</span>` : [1, 2, 3].map(i => `<b class="${i <= lvl ? 'on' : ''}"></b>`).join('');
   const marks = c.seal ? sealEl(c.seal) : '';
@@ -239,7 +239,7 @@ function showMap() {
     let extra = '';
     if (cur) extra = `<div class="fbtns"><button class="gbtn" id="btnFight">${t('map.fight')}</button>${canSkip(run) ? `<button class="gbtn alt" id="btnSkip">${t('map.skip')}</button>` : ''}</div>${canSkip(run) ? `<div class="hint">${t('map.skipHint')}</div>` : ''}`;
     if (f.boss) extra += `<p style="margin-top:6px;color:#c8b0ff">${t('map.noSkip')}</p>`;
-    return `<div class="panel fight ${done ? 'done' : ''} ${cur ? 'cur' : ''}"><div class="pic">${foeFace(f) ? `<img src="${portraits[foeFace(f)]}" style="width:118%;height:118%;margin:-6% -9%;object-fit:contain">` : ''}</div><div style="flex:1;min-width:0">
+    return `<div class="panel fight ${done ? 'done' : ''} ${cur ? 'cur' : ''}"><div class="pic">${foeFace(f) ? `<img src="${portraits[foeFace(f)]}" style="width:100%;height:100%;object-fit:cover;object-position:50% 12%">` : ''}</div><div style="flex:1;min-width:0">
       <span class="tag2" style="background:${TAGC[kind]}">${t('kind.' + kind)}</span> ${done ? `<span class="tag2" style="background:#49b04a">${t(skipped ? 'map.skipped' : 'map.done')}</span>` : ''}
       <h3>${t('foe.' + f.name)}</h3>${f.boss ? `<p>${t('rule.' + f.boss)}</p>` : ''}${extra}</div></div>`;
   }).join('');
@@ -376,9 +376,8 @@ document.title = t('app.name');
   try {
     V = await createView($('world'), { onProgress: (k) => { $('loadBar').style.width = (k * 100).toFixed(0) + '%'; } });
     layout();
-    // card pictures: pre-rendered files (tools/portraits.py renders them from this page with ?portraits)
-    if (query.has('portraits')) { window.__portraits = await V.portraits(POOL); return; }
-    for (const id of POOL) portraits[id] = CARDS[id].kind === 'spell' ? null : `assets/cards/${id}.png`;
+    // card pictures: hand-painted illustrations, one per card (README, «Card pictures»)
+    for (const id of POOL) portraits[id] = `assets/cards/${id}.webp`;
     $('loading').hidden = true;
     if (query.has('fight')) { run = newRun(meta, 7); startFight(); } else showHome();
   } catch (e) { console.error(e); $('loading').firstChild.textContent = String(e); }

@@ -7,4 +7,6 @@
 - The huntress (`public/assets/chars/huntress.glb`, the Crossbowwoman card) — our own figure, made with generative models
   through fal.ai: concept by Nano Banana 2, mesh and texture by TRELLIS.2, rig and clips by Meshy; packed by
   `tools/meshy-char/` (it carries three.js r170 `GLTFExporter.js`, MIT). Her crossbow is KayKit's `1H_Crossbow`.
+- The card pictures (`public/assets/cards/*.webp`) — our own, drawn with GPT Image 2 (`image_gen` in Codex) from the
+  game's own figures as costume references.
 - [three.js](https://threejs.org/) r170 and its examples (`public/vendor/`) — MIT.

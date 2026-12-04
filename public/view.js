@@ -388,7 +388,7 @@ export async function createView(host, { onProgress } = {}) {
     let body = null; model.traverse(o => { if (o.isSkinnedMesh) { o.frustumCulled = false; if (o.name === 'body') body = o; } });
     body.material = body.material.clone(); body.material.emissive = new THREE.Color('#000');   // own copy for the hit flash, same program
     const g = new THREE.Group(); g.add(model);
-    const blob = new THREE.Mesh(blobGeo, decalMat(teamIdx, '', !!CARDS[card].air)); blob.position.y = 0.03; blob.visible = false; g.add(blob);   // shown only on ghosts and portraits: in a fight the decals are instanced
+    const blob = new THREE.Mesh(blobGeo, decalMat(teamIdx, '', !!CARDS[card].air)); blob.position.y = 0.03; blob.visible = false; g.add(blob);   // shown only on ghosts: in a fight the decals are instanced
     let cloud = null;
     if (CARDS[card].air) { cloud = kitObj('cloud_small', { outline: 0.03, shadow: false }); cloud.scale.setScalar(0.42 * US); cloud.position.y = 1.2 * US; g.add(cloud); }
     const mixer = new THREE.AnimationMixer(model), acts = {};
@@ -853,44 +853,8 @@ export async function createView(host, { onProgress } = {}) {
   }
   progress(1); tl('warm');
 
-  // ---------- card portraits ----------
-  async function portraits(ids) {
-    // drawn by the fight's own renderer and programs into tiles of the canvas, all in one go, then copied out (no
-    // second context or offscreen target: either would compile the shaders again); called behind the loading screen
-    const PW = 120, PH = 150, k = renderer.getPixelRatio(), size = renderer.getSize(new THREE.Vector2());
-    const cols = Math.max(1, Math.floor(size.x / PW)), rows = Math.max(1, Math.floor(size.y / PH)), per = cols * rows;
-    // the main scene with the arena hidden: the same lights, so the same shader programs as in a fight
-    const sc = scene, bg = scene.background; scene.background = null; arena.visible = false;
-    // a cool rim light from behind for the pictures only (they are rendered offline by tools/portraits.py)
-    const rim = new THREE.DirectionalLight('#9fdcff', 1.8); rim.position.set(6, 5, -8); scene.add(rim);
-    const out = {}, todo = ids.filter(id => CARDS[id].kind !== 'spell');
-    for (const id of ids) if (CARDS[id].kind === 'spell') out[id] = null;
-    const mkUnit = (id) => { const e = takeUnit({ id: -1, card: id, team: 0, lvl: 1, x: 0, z: 0, face: 0, hp: 1, atkT: -9 }); arena.remove(e.obj); e.obj.visible = true; e.blob.visible = true; e.blob.material = decalMat(0, '', e.air); e.blob.scale.setScalar(e.air ? 0.55 : 0.75); for (const n of ['Idle', 'Running_A', 'Walking_A']) e.acts[n].setEffectiveWeight(0); const a = e.acts[ATTACK[id][0]]; a.reset().play(); a.setEffectiveWeight(1); e.mixer.update(0.35); e.model.rotation.y = 0.5; e.obj.scale.setScalar(1); e.obj.position.set(0, 0, 0); return e; };
-    for (let b = 0; b < todo.length; b += per) {
-      const batch = todo.slice(b, b + per), items = [];
-      renderer.setScissorTest(true); renderer.setClearColor(0x000000, 0);
-      batch.forEach((id, n) => {
-        const c = CARDS[id], ents = []; let o;
-        if (c.kind === 'unit') { const e = mkUnit(id); ents.push(e); o = e.obj; if (id === 'gang') for (const dx of [-0.35, 0.35]) { const e2 = mkUnit(id); e2.obj.position.set(dx, 0, -0.3); o.add(e2.obj); ents.push(e2); } }
-        else { o = kitObj(`${BUILD[id]}_blue`, { outline: 0.02 }); o.scale.setScalar(BSCALE[id] * BS); }
-        sc.add(o); o.updateMatrixWorld(true);
-        const box = new THREE.Box3().setFromObject(o), ce = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3()), h = Math.max(sz.y, sz.x * 1.2);
-        const cam = new THREE.PerspectiveCamera(30, PW / PH, 0.01, 100); cam.position.set(ce.x + h * 0.32, ce.y + h * 0.3, ce.z + h * 1.85); cam.lookAt(ce.x, ce.y + sz.y * 0.04, ce.z); cam.updateMatrixWorld();
-        const tx = (n % cols) * PW, ty = Math.floor(n / cols) * PH;           // top-left of the tile, CSS pixels
-        renderer.setViewport(tx, size.y - ty - PH, PW, PH); renderer.setScissor(tx, size.y - ty - PH, PW, PH);
-        renderer.clear(); renderer.render(sc, cam); sc.remove(o);
-        items.push({ id, tx, ty, ents });
-      });
-      // one read of the canvas (each read waits for the GPU), then the tiles are cut from the copy
-      const all = document.createElement('canvas'); all.width = renderer.domElement.width; all.height = renderer.domElement.height; all.getContext('2d').drawImage(renderer.domElement, 0, 0);
-      for (const it of items) { const cv = document.createElement('canvas'); cv.width = PW * 2; cv.height = PH * 2; cv.getContext('2d').drawImage(all, it.tx * k, it.ty * k, PW * k, PH * k, 0, 0, cv.width, cv.height); out[it.id] = cv.toDataURL('image/png'); for (const e of it.ents) { arena.add(e.obj); releaseUnit(e); } }
-    }
-    renderer.setScissorTest(false); renderer.setViewport(0, 0, size.x, size.y); renderer.setClearColor(0x000000, 1);
-    scene.background = bg; arena.visible = true; scene.remove(rim);
-    return out;
-  }
   function census() { const c = {}; scene.traverse(o => { if (!o.isMesh) return; let v = true; for (let p = o; p; p = p.parent) if (!p.visible) { v = false; break; } if (!v) return; const k = o.userData.key ? 'piece' : o.isSkinnedMesh ? (o.userData.outline ? 'unitOutline' : 'unitBody') : o.geometry === blobGeo ? 'blob' : o.isInstancedMesh ? 'particles' : o.userData.outline ? 'outline' : 'other'; c[k] = (c[k] || 0) + 1; }); return c; }
-  return { census, renderer, resize, sync, render, bars, pick, setGhost, portraits, project, setQuality(q) { pr = q; renderer.setPixelRatio(pr); renderer.setSize(W, H, false); renderer.domElement.style.width = W + 'px'; renderer.domElement.style.height = H + 'px'; } };
+  return { census, renderer, resize, sync, render, bars, pick, setGhost, project, setQuality(q) { pr = q; renderer.setPixelRatio(pr); renderer.setSize(W, H, false); renderer.domElement.style.width = W + 'px'; renderer.domElement.style.height = H + 'px'; } };
 
   // ---------- helpers (hoisted) ----------
   function easeOutBounce(x) { const n = 7.5625, d = 2.75; if (x < 1 / d) return n * x * x; if (x < 2 / d) return n * (x -= 1.5 / d) * x + 0.75; if (x < 2.5 / d) return n * (x -= 2.25 / d) * x + 0.9375; return n * (x -= 2.625 / d) * x + 0.984375; }
