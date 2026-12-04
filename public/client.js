@@ -12,7 +12,8 @@ import { addIcons } from './kit/icons.js';
 import { $, on, langSheet, settingsSheet, anySheetOpen, versionLabel } from './kit/ui.js';
 import { CARDS, newFight, play, step, STEP, FIGHT_TIME, OVERTIME, ENERGY_MAX, costOf, cardCost, zoneOk } from './core.js';
 import { newBrain, think } from './ai.js';
-import { STAGES, KINDS, newMeta, newRun, migrateRun, fightConfig, afterFight, take, skip, canSkip, canUpgrade, newLevel, sealFits, current, finishWon, MAX_RELICS, BASE_MAX, POOL } from './run.js';
+import { LEVELS } from './march.js';
+import { stagesOf, KINDS, newMeta, newRun, migrateRun, fightConfig, afterFight, take, skip, canSkip, canUpgrade, newLevel, sealFits, current, finishWon, MAX_RELICS, BASE_MAX, POOL } from './run.js';
 import { createView } from './view.js';
 
 addIcons();
@@ -54,12 +55,14 @@ function layout() {
 initShell({ resize: layout });
 
 // ---------- the fight ----------
-let S = null, brain = null, cfg = null, acc = 0, sel = -1, drag = null, ended = false, demo = null, otShown = false;
+let hintT = 0, S = null, brain = null, cfg = null, acc = 0, sel = -1, drag = null, ended = false, demo = null, otShown = false;
 function startFight() {
-  cfg = fightConfig(run, meta); S = newFight(cfg); brain = newBrain(1, cfg.skill, cfg.seed);
+  cfg = fightConfig(run, meta); S = newFight(cfg); brain = S.march ? null : newBrain(1, cfg.skill, cfg.seed);   // the march: the map has no hand
   acc = 0; sel = -1; ended = false; otShown = false; mode = 'battle'; show('battle');
   $('banner').hidden = true; $('endBtn').hidden = true;
-  const f = current(run); $('stageLbl').textContent = `${run.stage + 1}-${run.node + 1} · ${t('foe.' + f.name)}`;
+  const f = current(run); $('stageLbl').textContent = `${run.stage + 1}-${run.node + 1} · ${t((S.march ? 'lvl.' : 'foe.') + f.name)}`;
+  const hint = S.march ? (f.boss ? t('mrule.' + f.boss) : run.stage === 0 && run.node === 0 ? t('march.goal') : '') : '';   // the march: the castle's rule, or the goal on the first map
+  clearTimeout(hintT); if (hint) { banner(hint, true); hintT = setTimeout(() => { if (!ended && mode === 'battle') $('banner').hidden = true; }, 3200); }
   $('relicBar').innerHTML = Array.from({ length: MAX_RELICS }, (_, i) => run.relics[i] ? `<span class="rl" title="${t('relic.' + run.relics[i])}">✦</span>` : '<span class="rl e"></span>').join('');
   drawHand(true);
 }
@@ -122,6 +125,12 @@ function drawBars() {
   }
 }
 function hud() {
+  if (S.march) {   // the march: towers broken · towers standing; the time left, red in the last 20 s
+    $('fl0').textContent = S.flags[0]; $('fl1').textContent = S.towers.filter(t => t.hp > 0).length;
+    const s = Math.max(0, Math.ceil(S.march.time - S.t));
+    $('timer').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; $('timer').style.color = s <= 20 ? '#ff9a7a' : '';
+    return;
+  }
   $('fl0').textContent = S.flags[0]; $('fl1').textContent = S.flags[1];
   const left = S.overtime ? FIGHT_TIME + OVERTIME - S.t : FIGHT_TIME - S.t, s = Math.max(0, Math.ceil(left));
   $('timer').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; $('timer').style.color = S.overtime ? '#ff9a7a' : '';
@@ -136,7 +145,7 @@ function sounds() {
 }
 function fightOver() {
   ended = true; sel = -1; drag = null; V.setGhost(S, null);
-  const won = S.winner === 0; banner(won ? t('battle.win') : t('battle.lose')); won ? sfx.win() : sfx.lose();
+  const won = S.winner === 0; banner(won ? t('battle.win') : S.march ? t('march.timeUp') : t('battle.lose')); won ? sfx.win() : sfx.lose();
   afterFight(run, meta, won); saveAll();          // the result counts at once: a reload or leaving cannot replay the fight
   setTimeout(() => { $('endBtn').hidden = false; }, 900);
 }
@@ -197,7 +206,7 @@ loop((dt) => {
 });
 function frame(dt) {
   if (mode === 'battle' && !ended) {
-    acc += dt * SPEED; while (acc >= STEP) { think(S, brain, STEP); step(S); acc -= STEP; if (S.over) break; }
+    acc += dt * SPEED; while (acc >= STEP) { if (brain) think(S, brain, STEP); step(S); acc -= STEP; if (S.over) break; }
     alpha = Math.min(1, acc / STEP);
     if (S.over && !ended) fightOver();
   }
@@ -221,33 +230,37 @@ function showHome() {
 }
 $('stakes').addEventListener('click', (e) => { const s = e.target.closest('[data-s]'); if (!s) return; meta.stake = +s.dataset.s; saveAll(); showHome(); });
 on('btnNew', () => { sfx.tap(); run = newRun(meta); saveAll(); showMap(); });
+on('btnMarch', () => { sfx.tap(); run = newRun(meta, undefined, 'march'); saveAll(); showMap(); });
 on('btnCont', () => { sfx.tap(); if (run.over) return showEnd(); if (run.reward) { choice = -1; return showReward(); } showMap(); });
 
 function stageDots() {
+  const STAGES = stagesOf(run);
   return Array.from({ length: STAGES.length }, (_, i) => `<div class="sdot ${i < run.stage ? 'done' : i === run.stage ? 'cur' : ''}">${i < run.stage ? '✓' : i + 1}</div>` + (i < STAGES.length - 1 ? `<div class="sline ${i < run.stage ? 'done' : ''}"></div>` : '')).join('');
 }
 // the face of a foe on the map: a unit that says what the fight is about (else the dearest unit of its deck)
 const FACE = { border: 'archer', hills: 'knight', builder: 'catapult', archers: 'archer', flyers: 'cloudmage', draft: 'cloudmage', river: 'gang', wizards: 'battlemage', fog: 'brute', guard: 'shield', siege: 'catapult', baron: 'brute' };
-const foeFace = (f) => (portraits[FACE[f.name]] ? FACE[f.name] : f.deck.filter(id => portraits[id] && CARDS[id].kind === 'unit').sort((a, b) => CARDS[b].cost - CARDS[a].cost)[0]);
+const foeFace = (f) => (LEVELS[f.name] ? LEVELS[f.name].face : portraits[FACE[f.name]] ? FACE[f.name] : f.deck.filter(id => portraits[id] && CARDS[id].kind === 'unit').sort((a, b) => CARDS[b].cost - CARDS[a].cost)[0]);
 const TAGC = { warmup: '#6aa84f', strong: '#e89a3a', boss: '#7d5ad8' };
 function showMap() {
   mode = 'map'; show('map');
-  const st = STAGES[run.stage];
+  const STAGES = stagesOf(run), st = STAGES[run.stage], march = run.mode === 'march', fname = (f) => t((march ? 'lvl.' : 'foe.') + f.name);
+  // the march: what defends the map, by kind ("Bow tower ×2 · Cannon")
+  const defence = (f) => { const n = {}; for (const tw of LEVELS[f.name].towers) n[tw.k] = (n[tw.k] || 0) + 1; return Object.entries(n).map(([k, c]) => t('tw.' + k) + (c > 1 ? ' ×' + c : '')).join(' · '); };
   const fights = st.fights.map((f, i) => {
     const done = i < run.node, cur = i === run.node, skipped = run.skipped.some(([s, n]) => s === run.stage && n === i);
     const kind = KINDS[i];
     let extra = '';
     if (cur) extra = `<div class="fbtns"><button class="gbtn" id="btnFight">${t('map.fight')}</button>${canSkip(run) ? `<button class="gbtn alt" id="btnSkip">${t('map.skip')}</button>` : ''}</div>${canSkip(run) ? `<div class="hint">${t('map.skipHint')}</div>` : ''}`;
-    if (f.boss) extra += `<p style="margin-top:6px;color:#c8b0ff">${t('map.noSkip')}</p>`;
+    if (f.boss && !march) extra += `<p style="margin-top:6px;color:#c8b0ff">${t('map.noSkip')}</p>`;
     return `<div class="panel fight ${done ? 'done' : ''} ${cur ? 'cur' : ''}"><div class="pic">${foeFace(f) ? `<img src="${portraits[foeFace(f)]}" style="width:100%;height:100%;object-fit:cover;object-position:50% 12%">` : ''}</div><div style="flex:1;min-width:0">
       <span class="tag2" style="background:${TAGC[kind]}">${t('kind.' + kind)}</span> ${done ? `<span class="tag2" style="background:#49b04a">${t(skipped ? 'map.skipped' : 'map.done')}</span>` : ''}
-      <h3>${t('foe.' + f.name)}</h3>${f.boss ? `<p>${t('rule.' + f.boss)}</p>` : ''}${extra}</div></div>`;
+      <h3>${fname(f)}</h3>${march ? `<p>${defence(f)}</p>` : ''}${f.boss ? `<p>${t((march ? 'mrule.' : 'rule.') + f.boss)}</p>` : ''}${extra}</div></div>`;
   }).join('');
   const deck = run.deck.map((c, i) => cardEl(c).replace('class="kc', `data-d="${i}" class="kc`)).join('');
   const relics = Array.from({ length: MAX_RELICS }, (_, i) => run.relics[i] ? `<span class="rl" title="${t('relicd.' + run.relics[i])}">✦</span>` : '<span class="rl e"></span>').join('');
   $('map').innerHTML = `<div class="bar" style="width:100%"><span><button class="ib solid" id="btnMapHome" data-t-aria="kit.home" aria-label="${t('kit.home')}"><svg><use href="#i-home"/></svg></button></span><span></span></div>
     <h1 class="title" style="margin-top:0;font-size:30px">${t('map.stage', run.stage + 1, STAGES.length)}</h1>
-    <div class="stages">${stageDots()}</div><div class="sub" style="align-self:flex-end;margin-right:4%">${t('map.final')}: ${t('foe.' + STAGES[STAGES.length - 1].fights[2].name)}</div>
+    <div class="stages">${stageDots()}</div><div class="sub" style="align-self:flex-end;margin-right:4%">${t('map.final')}: ${fname(STAGES[STAGES.length - 1].fights[2])}</div>
     ${fights}
     <div class="panel deckBox"><div class="top"><span>${t('map.deck')}</span><span style="display:flex;gap:4px;align-items:center"><span class="sub">${t('map.relics', run.relics.length)}</span>${relics}</span></div><div class="deckStrip">${deck}</div></div>`;
   on('btnMapHome', () => { sfx.tap(); showHome(); });
@@ -284,7 +297,7 @@ function optEl(o, i) {
 function showReward() {
   mode = 'reward'; show('reward');
   const draw = () => {
-    $('reward').innerHTML = `<h1 class="title" style="margin-top:3vh">${t('battle.win')}</h1><div class="sub">${t('foe.' + current(run).name)}</div>
+    $('reward').innerHTML = `<h1 class="title" style="margin-top:3vh">${t('battle.win')}</h1><div class="sub">${t((run.mode === 'march' ? 'lvl.' : 'foe.') + current(run).name)}</div>
       <h2 style="margin:16px 0 0">${t('reward.title')}</h2><div class="opts">${run.reward.map(optEl).join('')}</div>
       <button class="gbtn gold" id="btnTake" style="margin-top:18px" ${choice < 0 ? 'disabled' : ''}>${t('reward.take')}</button>
       <div class="panel deckBox" style="margin-top:18px"><div class="top"><span>${t('map.deck')}</span></div><div class="deckStrip">${run.deck.map((c, i) => cardEl(c).replace('class="kc', `data-d="${i}" class="kc`)).join('')}</div></div>`;
@@ -344,13 +357,13 @@ function showEnd() {
   const won = run.won, f = !won ? current(run) : null;
   const base = meta.base, bar = Array.from({ length: BASE_MAX }, (_, i) => `<i class="${i < base - 1 ? 'on' : i === base - 1 ? 'new' : ''}"></i>`).join('');
   $('end').innerHTML = `<h1 class="title" style="margin-top:4vh">${won ? t('end.won') : t('end.lost')}</h1>
-    ${f ? `<div class="sub">${t('end.where', run.stage + 1, t('foe.' + f.name))}</div>` : ''}
+    ${f ? `<div class="sub">${t('end.where', run.stage + 1, t((run.mode === 'march' ? 'lvl.' : 'foe.') + f.name))}</div>` : ''}
     <div class="stat"><div>${run.fights}<small>${t('end.fights')}</small></div><div>${run.relics.length}<small>${t('end.relics')}</small></div></div>
     <div class="sub" style="margin-top:12px">${t('end.reset')}</div>
     <div class="panel" style="padding:12px;width:min(350px,92vw);margin-top:12px"><div style="display:flex;justify-content:space-between"><b>${t('end.base')}</b><span class="sub">${base}/${BASE_MAX}</span></div><div class="baseBar">${bar}</div><div class="sub" style="text-align:left;margin-top:6px">${t('end.baseHint')}</div></div>
     ${won && meta.maxStake > (run.stake || 0) ? `<div class="hint" style="margin-top:10px">${t('end.stake', meta.maxStake)}</div>` : ''}
     <div class="stack" style="margin-top:18px"><button class="gbtn gold" id="btnAgain2">${t('end.again')}</button><button class="gbtn alt" id="btnEndHome">${t('kit.home')}</button></div>`;
-  on('btnAgain2', () => { sfx.tap(); run = newRun(meta); saveAll(); showMap(); });
+  on('btnAgain2', () => { sfx.tap(); run = newRun(meta, undefined, run && run.mode); saveAll(); showMap(); });   // the same mode again
   on('btnEndHome', () => { sfx.tap(); run = null; saveAll(); showHome(); });
 }
 function pause() { if (mode !== 'battle' || ended) return; mode = 'pause'; show('pause'); V.setGhost(S, null); drag = null; }

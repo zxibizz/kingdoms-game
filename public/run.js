@@ -3,6 +3,9 @@
 // A reward is one of three different kinds: a new card (any of the pool not in the deck), an upgrade of a card of the
 // player's choice (level 3 is a choice of two evolutions), and a relic or a seal (the player picks the card it goes on).
 import { CARDS, START_DECK, RELICS, SEALS, sealOk } from './core.js';
+import { LEVELS, MARCH_STAGES } from './march.js';
+// A run is a duel run (the stages below: an opponent who plays cards) or a march (run.mode 'march', march.js: maps
+// whose defences the deck breaks). Rewards, the deck, relics and the base are the same for both.
 
 export const STAGES = [
   { fights: [
@@ -36,8 +39,8 @@ export const baseTowerHp = (meta) => 1 + Math.min(meta.base, BASE_MAX) * 0.03;  
 export const baseEnergy = (meta) => (meta.base >= 5 ? 1 : 0) + (meta.base >= 10 ? 1 : 0);  // +1 starting energy at 5 and 10
 
 // ---------- a run ----------
-export function newRun(meta, seed = Date.now() % 1e9) {
-  return { v: 1, seed, stage: 0, node: 0, deck: START_DECK.map(id => ({ id, lvl: 1 })), relics: [], skipped: [], bossBonus: false, reward: null, over: false, won: false, fights: 0, stake: meta.stake };
+export function newRun(meta, seed = Date.now() % 1e9, mode = 'duel') {
+  return { v: 1, mode, seed, stage: 0, node: 0, deck: START_DECK.map(id => ({ id, lvl: 1 })), relics: [], skipped: [], bossBonus: false, reward: null, over: false, won: false, fights: 0, stake: meta.stake };
 }
 // a run saved by 0.2.0: level-3 cards had one fixed perk (now evolution «a»), rewards named the card to upgrade
 export function migrateRun(run, meta) {
@@ -46,9 +49,16 @@ export function migrateRun(run, meta) {
   if (run.reward && run.reward.some(o => o.type === 'upgrade' && 'index' in o)) run.reward = offer(run, meta);
   return run;
 }
-export function current(run) { return STAGES[run.stage].fights[run.node]; }
+export const stagesOf = (run) => (run && run.mode === 'march' ? MARCH_STAGES : STAGES);
+export function current(run) { return stagesOf(run)[run.stage].fights[run.node]; }
 export function fightConfig(run, meta) {
   const f = current(run), stake = run.stake || 0;
+  if (run.mode === 'march') return {
+    seed: run.seed * 31 + run.stage * 7 + run.node,
+    decks: [run.deck.map(c => ({ ...c })), []], relics: [run.relics.slice(), []],
+    level: LEVELS[f.name], levelName: f.name, defence: { hp: 1 + 0.12 * stake, dmg: 1 + 0.08 * stake },
+    startEnergy: [5 + baseEnergy(meta), 0],
+  };
   const lvl = Math.min(3, f.lvl + (stake >= 2 ? 1 : 0));
   return {
     seed: run.seed * 31 + run.stage * 7 + run.node,
@@ -62,7 +72,7 @@ export function fightConfig(run, meta) {
     skill: Math.min(0.95, f.skill + 0.05 * stake),
   };
 }
-export const canSkip = (run) => run.node < 2 && !run.over;
+export const canSkip = (run) => run.node < 2 && !run.over && run.mode !== 'march';
 export function skip(run) {
   if (!canSkip(run)) return false;
   run.skipped.push([run.stage, run.node]); run.bossBonus = true; run.node++; return true;
@@ -72,7 +82,7 @@ export function skip(run) {
 export function afterFight(run, meta, won, rand = Math.random) {
   run.fights++;
   if (!won) { run.over = true; run.won = false; endRun(run, meta); return null; }
-  if (run.stage === STAGES.length - 1 && run.node === 2) { run.over = true; run.won = true; finishWon(run, meta); return null; }   // the final boss: no reward, the run is won
+  if (run.stage === stagesOf(run).length - 1 && run.node === 2) { run.over = true; run.won = true; finishWon(run, meta); return null; }   // the final boss: no reward, the run is won
   run.reward = offer(run, meta, rand);
   return run.reward;
 }
@@ -88,7 +98,8 @@ export function offer(run, meta, rand = Math.random) {
   const takeSeal = () => (seals.length ? { type: 'seal', id: seals.splice(Math.floor(rand() * seals.length), 1)[0] } : null);
   const out = [{ type: 'card', id: pickOne(POOL.filter(id => !inDeck.has(id))) }];
   out.push(run.deck.some(canUpgrade) ? { type: 'upgrade' } : takeSeal());
-  const relicsLeft = RELICS.filter(r => !run.relics.includes(r));
+  const useless = run.mode === 'march' ? ['castleAwake', 'buildToRiver'] : [];          // the march: no own castle, building anywhere in the camp anyway
+  const relicsLeft = RELICS.filter(r => !run.relics.includes(r) && !useless.includes(r));
   out.push(run.relics.length < MAX_RELICS && relicsLeft.length && rand() < 0.5 ? { type: 'relic', id: pickOne(relicsLeft) } : takeSeal());
   return out.filter(Boolean);
 }
@@ -108,7 +119,7 @@ function advance(run) {
   run.reward = null;
   if (run.node === 2) { run.stage++; run.node = 0; run.bossBonus = false; }
   else run.node++;
-  if (run.stage >= STAGES.length) { run.over = true; run.won = true; }
+  if (run.stage >= stagesOf(run).length) { run.over = true; run.won = true; }
   return run;
 }
 export function endRun(run, meta) {

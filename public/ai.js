@@ -127,3 +127,64 @@ function place(S, team, i, x, z) {
   return null;
 }
 export const towerSpots = TOWERS;
+
+// ---------- the march: a bot for the player's side (balance checks and the demo) ----------
+// style 'smart': gathers mana for a push — the toughest unit first on the road with the least fire on it, support
+// behind it, spells on the tower it fights; style 'lazy': plays every card the moment it can, at the first road's start.
+export function newMarcher(style = 'smart', seed = 1) { return { style, wait: 0, push: 0, road: -1, r: seedRand(seed) }; }
+export function marchThink(S, B, dt) {
+  B.wait -= dt;
+  if (B.wait > 0 || S.over || !S.march) return null;
+  B.wait = 0.35;
+  const e = S.energy[0], H = hand(S, 0).filter(h => h.cost <= e + 1e-9);
+  if (!H.length) return null;
+  if (B.style === 'lazy') { const h = H[0], p = front(S, 0, h.id); return p ? place(S, 0, h.i, p.x, p.z) : null; }
+  const mine = S.units.filter(u => u.team === 0 && u.hp > 0), foes = S.towers.filter(t => t.team === 1 && t.hp > 0);
+  // spells: a cold snap or starfall on the tower our army is hitting; a blessing on hurt fighters
+  const hit = foes.map(t => ({ t, n: mine.filter(u => Math.hypot(u.x - t.x, u.z - t.z) < u.range + t.r + 0.8).length })).sort((a, b) => b.n - a.n)[0];
+  for (const h of H) {
+    if (h.id === 'coldsnap' && hit && hit.n >= 2 && hit.t.dmg && !(hit.t.frozen > 0)) return place(S, 0, h.i, hit.t.x, hit.t.z);
+    if (h.id === 'starfall') {
+      const guards = S.units.filter(u => u.team === 1 && u.hp > 0), c = cluster(guards);
+      if (c && c.n >= 3) return place(S, 0, h.i, c.x, c.z);
+      if (hit && hit.n >= 1 && hit.t.hp < 600) return place(S, 0, h.i, hit.t.x, hit.t.z);
+    }
+    if (h.id === 'blessing') { const c = cluster(mine.filter(u => u.hp < u.maxHp * 0.6)); if (c && c.n >= 2) return place(S, 0, h.i, c.x, c.z); }
+  }
+  const units = H.filter(h => h.c.kind !== 'spell');
+  if (!units.length) return null;
+  if (S.t - B.push > 7) {
+    // a new push: wait for the mana, pick the road with the least fire on it
+    if (e < 8.5 && !(S.march.time - S.t < 25)) return null;
+    B.road = quietRoad(S); B.push = S.t;
+    const lead = units.filter(h => h.c.kind === 'unit').sort((a, b) => b.c.hp * (b.c.count || 1) - a.c.hp * (a.c.count || 1))[0] || units[0];
+    const p = front(S, B.road, lead.id); return p ? place(S, 0, lead.i, p.x, p.z) : null;
+  }
+  // the push goes on: support behind the lead
+  const sup = units.sort((a, b) => (b.c.range || 0) - (a.c.range || 0))[0], p = front(S, B.road, sup.id, 0.8);
+  return p ? place(S, 0, sup.i, p.x, p.z) : null;
+}
+// the road with the least tower fire along it (damage a second within reach of its points)
+function quietRoad(S) {
+  let best = 0, bf = 1e9;
+  S.march.roads.forEach((r, i) => {
+    let f = 0;
+    for (const t of S.towers) if (t.team === 1 && t.hp > 0 && t.kind !== 'castle') { const near = r.pts.some((_, k) => k && segNear(r.pts[k - 1], r.pts[k], t.x, t.z) < (t.range || 2.5)); if (near) f += (t.dmg ? t.dmg / t.rate : 60) * (t.splash ? 1.5 : 1); }
+    if (f < bf) { bf = f; best = i; }
+  });
+  return best;
+}
+function segNear([ax, az], [bx, bz], x, z) { const dx = bx - ax, dz = bz - az, l = dx * dx + dz * dz || 1, k = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l)); return Math.hypot(x - ax - dx * k, z - az - dz * k); }
+// the furthest point up a road where the card may go (back: that much behind it)
+function front(S, ri, id, back = 0) {
+  const r = S.march.roads[ri] || S.march.roads[0];
+  let far = -1;
+  for (let s = r.len; s >= 0; s -= 0.3) { const p = pointAt(r, s); if (zoneOk(S, 0, id, p.x, p.z)) { far = s; break; } }
+  if (far < 0) return null;
+  for (let s = far - back; s >= 0; s -= 0.3) { const p = pointAt(r, s); if (zoneOk(S, 0, id, p.x, p.z)) return p; }
+  return pointAt(r, far);
+}
+function pointAt(r, s) {
+  for (let i = 1; i < r.pts.length; i++) if (s <= r.cum[i] || i === r.pts.length - 1) { const [ax, az] = r.pts[i - 1], [bx, bz] = r.pts[i], k = (s - r.cum[i - 1]) / (r.cum[i] - r.cum[i - 1] || 1); return { x: ax + (bx - ax) * k, z: az + (bz - az) * k }; }
+  return { x: r.pts[0][0], z: r.pts[0][1] };
+}

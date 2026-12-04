@@ -346,9 +346,12 @@ export async function createView(host, { onProgress } = {}) {
     for (const [, o] of towerObj) arena.remove(o.obj);
     towerObj.clear();
     for (const t of S.towers) {
-      const col = t.team === 0 ? 'blue' : 'red', n = t.kind === 'castle' ? `building_castle_${col}` : `building_tower_A_${col}`;
-      const o = kitMerged(n); const s = (t.kind === 'castle' ? 1.05 : 1.15) * BS;
-      const pic = towerPicture(o, t.team, s, t.kind === 'castle' ? 'castle' : 'side');
+      // the march's defences (march.js): a bow tower is the painted side tower, the others KayKit buildings in red
+      const col = t.team === 0 ? 'blue' : 'red', kitOf = { castle: 'building_castle', cannon: 'building_tower_catapult', frost: 'building_tower_B', garrison: 'building_barracks' }, n = `${kitOf[t.kind] || 'building_tower_A'}_${col}`;
+      const o = kitMerged(n); const s = (t.kind === 'castle' ? 1.05 : t.kind === 'garrison' ? 1.0 : 1.15) * BS;
+      const painted = t.kind === 'castle' || t.kind === 'side' || t.kind === 'bow';
+      const pic = painted ? towerPicture(o, t.team, s, t.kind === 'castle' ? 'castle' : 'side') : null;
+      if (t.kind === 'frost') o.traverse(x => { if (x.isMesh && !x.userData.outline) { x.material = x.material.clone(); x.material.color.lerp(new THREE.Color('#8fd8ff'), 0.7); } });   // frost: icy stone
       o.position.set(t.x, 0, t.z); o.scale.setScalar(s); o.rotation.y = t.team === 1 ? Math.PI : 0; arena.add(o); o.updateMatrixWorld(true);
       const bb = new THREE.Box3().setFromObject(pic || o);
       const fl = new THREE.Mesh(flagGeo, flagMats[t.team]); fl.position.y = bb.max.y / s - 0.12 / s; fl.scale.setScalar(1.25 / s * (t.kind === "castle" ? 1.15 : 1)); fl.rotation.y = 0.2; fl.castShadow = true; fl.userData.flag = true; o.add(fl); if (pic) fl.visible = false;   // the picture has its own finial
@@ -532,7 +535,7 @@ export async function createView(host, { onProgress } = {}) {
   const zoneTextures = new Map(); let zoneKey = '';
   function drawZone(S, card) {
     // the zone depends on the towers standing, the relics and the buildings on the field (their circles are blocked)
-    const key = card.id + (card.seal === 'drop' ? '+drop' : '') + ':' + S.towers.map(t => (t.hp > 0 ? 1 : 0)).join('') + S.relics[0].join() + ':' + S.builds.map(b => b.x.toFixed(2) + ',' + b.z.toFixed(2)).join(';'); if (key === zoneKey) return; zoneKey = key;
+    const key = (S.march ? S.march.name : 'duel') + ':' + card.id + (card.seal === 'drop' ? '+drop' : '') + ':' + S.towers.map(t => (t.hp > 0 ? 1 : 0)).join('') + S.relics[0].join() + ':' + S.builds.map(b => b.x.toFixed(2) + ',' + b.z.toFixed(2)).join(';'); if (key === zoneKey) return; zoneKey = key;
     if (!zoneTextures.has(key)) {
       if (zoneTextures.size >= 24) { for (const [k, t] of zoneTextures) if (zone.material.map !== t) { t.dispose(); zoneTextures.delete(k); } }
       const cv = document.createElement('canvas'); cv.width = 92; cv.height = 168; const c = cv.getContext('2d');
@@ -588,8 +591,11 @@ export async function createView(host, { onProgress } = {}) {
   let lastS = null, lastT = -1, now = 0, fxSeen = 0;
   const live = new Map(), dying = [], lastShot = new Map();
   const turnTo = (a, b, k, max) => { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; d *= k; return a + Math.max(-max, Math.min(max, d)); };
+  let groundKey = 'duel';
   function reset(S) {
     lastS = S; lastT = S.t; placeTowers(S);
+    const gk = S.march ? 'march:' + S.march.name : 'duel';
+    if (gk !== groundKey) { groundKey = gk; paths.material.map.dispose(); paths.material.map = groundTexture(S.march); paths.material.needsUpdate = true; }
     for (const [, f] of zoneFx) freePiece(f); zoneFx.clear(); statusInst.count = 0;
     for (const [, e] of live) e.kind === 'unit' ? releaseUnit(e) : releaseBuilding(e); live.clear();
     for (const e of dying) releaseUnit(e); dying.length = 0;
@@ -611,6 +617,7 @@ export async function createView(host, { onProgress } = {}) {
       }
       if ((S.relics[team] || []).includes('fallenGang')) add('gang', team, 6);
     });
+    if (S.march) for (const id of S.march.guards) add(id, 1, 6);   // the march: the garrisons' guards
     for (const [k, n] of need) { const [card, team] = k.split(':'), list = unitPool.get(k) || unitPool.set(k, []).get(k); while (list.length < n) list.push(newUnitEntity(card, +team)); }
   }
   // alpha: how far between the last two sim steps the frame is (0..1); dt: real seconds (0 in pause)
@@ -861,7 +868,7 @@ export async function createView(host, { onProgress } = {}) {
   function easeOutBack(x) { const c = 1.70158, c3 = c + 1; return 1 + c3 * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); }
   function easeOutCubic(x) { return 1 - Math.pow(1 - x, 3); }
   function easeInCubic(x) { return x * x * x; }
-  function groundTexture() {
+  function groundTexture(march = null) {
     // over the painted grass: broad soft light and shade (breaks up the tile's repeat), then the paths — honey sand with a
     // soft shaded shoulder, a lighter crown and pebbles. Transparent everywhere else
     const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 2048; const g = cv.getContext('2d');
@@ -869,6 +876,24 @@ export async function createView(host, { onProgress } = {}) {
     const blob = (x, y, r, col) => { const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, col); gr.addColorStop(1, col.replace(/[\d.]+\)$/, '0)')); g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
     for (let i = 0; i < 46; i++) blob(rnd() * 1024, rnd() * 2048, 160 + rnd() * 220, rnd() > 0.5 ? 'rgba(255,248,170,.10)' : 'rgba(40,90,20,.09)');
     const tx = (x) => (x + 4.6) / 9.2 * 1024, tz = (z) => (z + 8.4) / 16.8 * 2048, lw = 1.05 / 9.2 * 1024;
+    if (march) {
+      // the march: its roads, corners rounded (an arc at each bend), same layers as the lanes; pebbles along them
+      const road = (pts, w, col, dy = 0, blur = 0) => {
+        g.filter = blur ? `blur(${blur}px)` : 'none'; g.strokeStyle = col; g.lineWidth = w; g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath();
+        g.moveTo(tx(pts[0][0]), tz(pts[0][1]) + dy);
+        for (let i = 1; i < pts.length - 1; i++) g.arcTo(tx(pts[i][0]), tz(pts[i][1]) + dy, tx(pts[i + 1][0]), tz(pts[i + 1][1]) + dy, 90);
+        const e = pts[pts.length - 1]; g.lineTo(tx(e[0]), tz(e[1]) + dy); g.stroke();
+      };
+      for (const [w, col, dy, blur] of [[lw + 30, 'rgba(40,80,20,.30)', 5, 8], [lw + 10, 'rgba(176,132,74,.9)', 0, 2.5], [lw, PAL.path, 0, 1.2], [lw * 0.5, 'rgba(255,232,175,.45)', 0, 10]]) for (const r of march.roads) road(r.pts, w, col, dy, blur);
+      g.filter = 'none';
+      for (const r of march.roads) for (let i = 0; i < r.len * 26; i++) {
+        const sAt = rnd() * r.len; let k = 1; while (k < r.pts.length - 1 && r.cum[k] < sAt) k++;
+        const [ax, az] = r.pts[k - 1], [bx, bz] = r.pts[k], f = (sAt - r.cum[k - 1]) / (r.cum[k] - r.cum[k - 1] || 1), off = (rnd() - 0.5) * 0.8 * lw;
+        const px = tx(ax + (bx - ax) * f), py = tz(az + (bz - az) * f), len = Math.hypot(bx - ax, bz - az) || 1;
+        g.fillStyle = rnd() > 0.5 ? 'rgba(160,118,66,.35)' : 'rgba(255,244,210,.5)'; g.beginPath(); g.ellipse(px + off * -(bz - az) / len, py + off * (bx - ax) / len, 1.5 + rnd() * 2.5, 1.2 + rnd() * 1.8, rnd() * 3, 0, 7); g.fill();
+      }
+      const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+    }
     for (const lx of BRIDGES) {
       const x0 = tx(lx), xt = tx(Math.sign(lx) * TOWERS.sideX), zt = TOWERS.sideZ;
       const path = (w, col, dy = 0, blur = 0) => { g.filter = blur ? `blur(${blur}px)` : 'none'; g.strokeStyle = col; g.lineWidth = w; g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath(); g.moveTo(xt, tz(-zt) + dy); g.bezierCurveTo(xt, tz(-5.2) + dy, x0, tz(-5.4) + dy, x0, tz(-4.6) + dy); g.lineTo(x0, tz(4.6) + dy); g.bezierCurveTo(x0, tz(5.4) + dy, xt, tz(5.2) + dy, xt, tz(zt) + dy); g.stroke(); };

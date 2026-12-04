@@ -10,6 +10,7 @@ export const STEP = 1 / 30;
 export const W = 4.6, L = 8.4, RIVER = 0.75, BRIDGES = [-2.6, 2.6], BRIDGE_HALF = 0.62;
 export const FIGHT_TIME = 90, OVERTIME = 45, ENERGY_MAX = 10, ENERGY_RATE = 1 / 2.0, HAND = 4, SPEED_K = 1.15;
 export const TOWERS = { sideX: 1.8, sideZ: 6.25, castleZ: 6.95 };
+import { TOWER_KINDS, MARCH_TIME, DEPLOY_Z, RUIN_R, prepRoad, nearOnRoad, roadAt } from './march.js';
 export const TOKEN_CAP = 12;                              // living summoned units a side: a summon over it is skipped
 
 // ---------- cards ----------
@@ -83,8 +84,9 @@ export function newFight(opts = {}) {
     energy: (opts.startEnergy || [5, 5]).slice(), regen: (opts.regen || [1, 1]).slice(), power: (opts.power || [1, 1]).slice(), played: [0, 0],
     decks, hand: decks.map(d => d.slice(0, HAND)), queue: decks.map(d => d.slice(HAND)),
     towers: [], units: [], builds: [], shots: [], zones: [], fx: [], fxBase: 0, flags: [0, 0], log: [],   // fx: the last events; fxBase: how many older ones were dropped
-    bossTimer: 35,
+    bossTimer: 35, march: null,
   };
+  if (opts.level) return marchSetup(S, opts);
   if (S.boss === 'baron') S.regen[1] *= 1.15;
   for (const team of [0, 1]) {
     const sz = team === 0 ? 1 : -1, hm = (opts.towerHp || [1, 1])[team], cm = (opts.castleHp || [1, 1])[team] * (S.boss === 'baron' && team === 1 ? 1.35 : 1);
@@ -93,6 +95,28 @@ export function newFight(opts = {}) {
     if (S.relics[team].includes('castleAwake')) S.towers[S.towers.length - 1].awake = true;
   }
   if (opts.skipBonus) { const t = S.towers.find(t => t.team === 1 && t.kind === 'side' && t.x < 0); t.hp = t.maxHp * 0.5; }
+  return S;
+}
+// The march (march.js): the player (team 0) has no towers; the map's defences are team 1's towers, its castle at the top.
+// opts.level: a map of LEVELS; opts.defence: { hp, dmg } multipliers on top of the map's own (stakes)
+function marchSetup(S, opts) {
+  const lv = opts.level, df = opts.defence || { hp: 1, dmg: 1 };
+  S.march = { name: opts.levelName || '', roads: lv.roads.map(prepRoad), time: lv.time || MARCH_TIME, rule: lv.rule || null, guards: [] };
+  const add = (k, x, z, hpK = 1) => {
+    const K = TOWER_KINDS[k], hp = K.hp * lv.hp * df.hp * hpK;
+    const t = { id: S.seq++, team: 1, kind: k === 'castle' ? 'castle' : k, x, z, hp, maxHp: hp, r: K.r, range: K.range, dmg: K.dmg * lv.dmg * df.dmg, rate: K.rate, cd: 0.8,
+      awake: true, hitsAir: !!K.hitsAir, splash: K.splash || 0, lob: !!K.lob, slowHit: K.slowHit || 0, structure: true, stun: 0, frozen: 0, hitT: -99 };
+    if (K.spawnEvery) {
+      const near = S.march.roads.map(r => nearOnRoad(r, x, z)).sort((a, b) => a.d - b.d)[0];
+      Object.assign(t, { spawnEvery: K.spawnEvery, spT: 2, guard: K.guard, guards: K.guards, cap: K.cap, home: { x: near.x, z: near.z } });
+      if (!S.march.guards.includes(K.guard)) S.march.guards.push(K.guard);
+    }
+    S.towers.push(t); return t;
+  };
+  for (const t of lv.towers) add(t.k, t.x, t.z);
+  const c = lv.castle || { x: 0, z: -TOWERS.castleZ };
+  add('castle', c.x, c.z, lv.castleHp || 1);
+  if (S.march.rule === 'bell') { S.bossTimer = 14; if (!S.march.guards.includes('gang')) S.march.guards.push('gang'); }
   return S;
 }
 function shuffle(a, r) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
@@ -106,6 +130,13 @@ export function zoneOk(S, team, card, x, z) {
   const k = asCard(card), c = CARDS[k.id]; if (!c) return false;
   if (c.kind === 'spell') return Math.abs(x) <= W && Math.abs(z) <= L;
   if (Math.abs(x) > W - 0.3 || Math.abs(z) > L - 0.3) return false;
+  if (S.march) {
+    // below the deploy line, around a broken tower (Landing: anywhere on the near bank); never in the water
+    if (Math.abs(z) < RIVER + 0.2 || blocked(S, x, z, c.r || 0.3)) return false;
+    if (z >= DEPLOY_Z) return true;
+    if (k.seal === 'drop' && z > RIVER + 0.2) return true;
+    return S.towers.some(t => t.hp <= 0 && t.kind !== 'castle' && Math.hypot(t.x - x, t.z - z) < RUIN_R);
+  }
   const own = team === 0 ? z : -z;                 // distance into own half
   const minOwn = c.kind === 'building' && !S.relics[team].includes('buildToRiver') ? 2.0 : RIVER + 0.2;
   if (own >= minOwn) return !blocked(S, x, z, c.r || 0.3);
@@ -232,7 +263,7 @@ function hurt(S, e, amount, byTeam, src = null, dot = false) {
   }
   const dealt = Math.min(amount, e.hp);
   e.hp -= amount;
-  if (e.kind) e.awake = true;                                     // a hit castle wakes up
+  if (e.kind) { e.awake = true; e.hitT = S.t; }                   // a hit castle wakes up; the Citadel's towers mend when left alone
   if (src && src.seal === 'leech' && alive(src) && src.hp < src.maxHp) { src.hp = Math.min(src.maxHp, src.hp + dealt * 0.4); S.fx.push({ t: S.t, kind: 'leech', x: src.x, z: src.z }); }
   if (e.hp > 0) return;
   e.hp = 0;
@@ -267,6 +298,13 @@ function explode(S, team, x, z, r, dmg) {
 }
 function towerDown(S, t, byTeam) {
   const other = 1 - t.team;
+  if (S.march) {
+    S.flags[other]++;
+    S.fx.push({ t: S.t, kind: 'towerDown', x: t.x, z: t.z, team: t.team, castle: t.kind === 'castle' });
+    if (t.kind === 'castle') { end(S, other); return; }
+    if (S.relics[other].includes('towerEnergy')) S.energy[other] = Math.min(ENERGY_MAX, S.energy[other] + 3);
+    return;
+  }
   S.flags[other] += t.kind === 'castle' ? 3 - S.flags[other] : 1;
   S.fx.push({ t: S.t, kind: 'towerDown', x: t.x, z: t.z, team: t.team, castle: t.kind === 'castle' });
   if (t.kind === 'castle') { S.flags[other] = 3; end(S, other); return; }
@@ -281,6 +319,7 @@ const sideOf = (z) => (z > 0 ? 0 : 1);                     // whose half a point
 const onBridge = (x, slack = 0) => BRIDGES.some(b => Math.abs(x - b) <= BRIDGE_HALF + slack);
 function laneTargets(S, u) {
   // enemy structures the unit walks towards when nothing is near: the closer side tower on its lane, the castle after
+  if (S.march && (u.team === 1 || (!u.air && !u.onlyStruct))) return null;    // the march: walkers keep to the road, guards to their post
   const foe = 1 - u.team, side = u.x < 0 ? -1 : 1;
   const list = [...S.builds.filter(b => b.team === foe && b.hp > 0), ...S.towers.filter(t => t.team === foe && t.hp > 0)];
   let best = null, bd = 1e9;
@@ -299,7 +338,8 @@ function pickTarget(S, u) {
   let best = null, bd = 1e9;
   for (const e of S.units) if (e.team !== u.team && canHit(u, e)) { const d = Math.hypot(e.x - u.x, e.z - u.z); if (d < aggro && d < bd) { bd = d; best = e; } }
   for (const b of S.builds) if (b.team !== u.team && b.hp > 0) { const d = Math.hypot(b.x - u.x, b.z - u.z); if (d < aggro && d < bd) { bd = d; best = b; } }
-  for (const t of S.towers) if (t.team !== u.team && t.hp > 0) { const d = Math.hypot(t.x - u.x, t.z - u.z) - t.r; if (d < u.range + 0.3 && d < bd) { bd = d; best = t; } }
+  const reachT = S.march && u.team === 0 ? Math.max(u.range + 0.3, 1.3) : u.range + 0.3;   // the march: a tower by the road draws the walkers
+  for (const t of S.towers) if (t.team !== u.team && t.hp > 0) { const d = Math.hypot(t.x - u.x, t.z - u.z) - t.r; if (d < reachT && d < bd) { bd = d; best = t; } }
   return best || laneTargets(S, u);
 }
 // Challenge: an enemy shield bearer near enough that this unit can hit takes its attention
@@ -341,13 +381,15 @@ function moveToward(S, u, tx, tz, stopAt, dt) {
 export function step(S, dt = STEP) {
   if (S.over) return;
   S.t += dt;
-  const regular = S.t <= FIGHT_TIME;
+  if (S.march && S.t > S.march.time) { end(S, 1); return; }
+  const regular = S.march || S.t <= FIGHT_TIME;
   if (!regular && !S.overtime) {
     if (S.flags[0] !== S.flags[1]) { end(S, S.flags[0] > S.flags[1] ? 0 : 1); return; }
     S.overtime = true;
   }
   if (S.overtime && S.t > FIGHT_TIME + OVERTIME) { end(S, tieBreak(S)); return; }
   for (const team of [0, 1]) S.energy[team] = Math.min(ENERGY_MAX, S.energy[team] + ENERGY_RATE * S.regen[team] * (S.overtime ? 2 : 1) * dt);
+  if (S.march) marchRules(S, dt);
   if (S.boss === 'builder') { S.bossTimer -= dt; if (S.bossTimer <= 0) { S.bossTimer = 35; const x = (S.rnd() * 2 - 1) * 2.2, z = -(4.2 + S.rnd() * 1.2); if (!blocked(S, x, z, 0.45)) { const [b] = spawn(S, 1, 'watchtower', 1, x, z); b.hp = b.maxHp = b.maxHp * 0.6; } } }
 
   // burning and icy ground
@@ -377,6 +419,7 @@ export function step(S, dt = STEP) {
     const tn = u.onlyStruct ? null : taunter(S, u);
     if (tn) { tgt = tn; u.target = tn.id; }
     else if (!tgt || !alive(tgt) || !retarget(S, u, tgt)) { tgt = pickTarget(S, u); u.target = tgt ? tgt.id : 0; }
+    if (!tgt && S.march && (u.team === 0 ? !u.air && !u.onlyStruct : u.home)) { walkMarch(S, u, dt); continue; }
     if (!tgt) { u.state = 'idle'; u.run = 0; continue; }
     const reach = u.range + (tgt.r || 0.3) + u.r * 0.3, d = Math.hypot(tgt.x - u.x, tgt.z - u.z);
     if (d <= reach && !(needsBridge(u, tgt.x, tgt.z) && u.range < 1)) {
@@ -404,6 +447,7 @@ export function step(S, dt = STEP) {
   // towers
   for (const t of S.towers) {
     if (t.hp <= 0 || !awake(S, t, dt) || !t.awake) continue;
+    if (t.spawnEvery) { garrison(S, t, dt); continue; }
     t.cd -= dt;
     if (t.cd <= 0) { const e = nearestFoe(S, t, t.range, 0); if (e) { t.cd = t.rate; t.atkT = S.t; t.face = Math.atan2(e.x - t.x, e.z - t.z); attack(S, t, e); } }
   }
@@ -474,7 +518,7 @@ function nearestFoe(S, a, range, minRange, not = null) {
 }
 // One blow or shot of a unit, building or tower at e. Evolutions and seals that change a hit act here and in land().
 function attack(S, a, e, offset = 0) {
-  const ek = a.ek || '', slow = Math.max(a.seal === 'rime' ? 2 : 0, ek === 'cloudmage:b' ? 2 : 0);   // Rime; Downpour
+  const ek = a.ek || '', slow = Math.max(a.seal === 'rime' ? 2 : 0, ek === 'cloudmage:b' ? 2 : 0, a.slowHit || 0);   // Rime; Downpour
   if (!((a.range || 0) > 1.2)) {
     let dmg = a.dmg;
     if (ek === 'prowler:b' && !a.seen.includes(e.id)) { a.seen.push(e.id); dmg *= 3; S.fx.push({ t: S.t, kind: 'crit', x: e.x, z: e.z }); }   // Backstab
@@ -502,7 +546,7 @@ function attack(S, a, e, offset = 0) {
 }
 function shoot(S, a, e, offset) {
   const tx = e.x + (offset ? (S.rnd() - 0.5) * 2 * offset : 0), tz = e.z + (offset ? (S.rnd() - 0.5) * 2 * offset : 0);
-  const d = Math.hypot(tx - a.x, tz - a.z), lob = a.card === 'catapult';
+  const d = Math.hypot(tx - a.x, tz - a.z), lob = a.card === 'catapult' || !!a.lob;
   const sh = { id: S.seq++, team: a.team, from: a.id, src: a.id, to: e.id, x: a.x, z: a.z, tx, tz, time: d / (lob ? 5 : 10) + 0.05, age: 0, dmg: a.dmg, splash: a.splash || 0, hitsAir: !!a.hitsAir, lob, kind: a.kind ? 'tower' : (a.card || 'unit'), stun: 0, slow: 0 };
   S.shots.push(sh); return sh;
 }
@@ -538,6 +582,43 @@ function separate(S) {
     if (d > 0 && d < m) { const p = (m - d) / 2, nx = dx / d, nz = dz / d; a.x -= nx * p; a.z -= nz * p; b.x += nx * p; b.z += nz * p; }
   }
   for (const u of us) { u.x = Math.max(-W + 0.2, Math.min(W - 0.2, u.x)); u.z = Math.max(-L + 0.2, Math.min(L - 0.2, u.z)); }
+}
+// ---------- the march ----------
+// a walker with nothing to fight goes on along its road (the nearest one; it keeps to the one it is on), a guard back to
+// its post; past the road's end, on to the castle
+function walkMarch(S, u, dt) {
+  u.state = 'move'; if (!(u.slow > 0)) u.run += dt;
+  if (u.team === 1) { if (moveToward(S, u, u.home.x, u.home.z, 0.15, dt)) { u.state = 'idle'; u.run = 0; } return; }
+  let best = null, bi = 0;
+  S.march.roads.forEach((r, i) => { const p = nearOnRoad(r, u.x, u.z); p.d -= i === u.road ? 0.35 : 0; if (!best || p.d < best.d) { best = p; bi = i; } });
+  u.road = bi;
+  const road = S.march.roads[bi];
+  if (best.s >= road.len - 0.15) { const c = S.towers.find(t => t.kind === 'castle' && t.hp > 0); if (c) moveToward(S, u, c.x, c.z, c.r + u.range, dt); return; }
+  const g = roadAt(road, best.s + 0.9);
+  moveToward(S, u, g.x, g.z, 0.05, dt);
+}
+// a garrison: guards out to the road while it has fewer than its cap alive
+function garrison(S, t, dt) {
+  if ((t.spT -= dt) > 0) return;
+  t.spT = t.spawnEvery;
+  const alive = S.units.reduce((n, u) => n + (u.owner === t.id && u.hp > 0 ? 1 : 0), 0), n = Math.min(t.guards, t.cap - alive);
+  if (n <= 0) return;
+  t.atkT = S.t;
+  for (const u of summon(S, 1, t.guard, 1, t.x, t.z + t.r + 0.3, n, t.id)) u.home = { x: t.home.x + (S.rnd() - 0.5) * 0.6, z: t.home.z + (S.rnd() - 0.5) * 0.6 };
+}
+// the castle's rule
+function marchRules(S, dt) {
+  const rule = S.march.rule, castle = S.towers.find(t => t.kind === 'castle');
+  if (!castle || castle.hp <= 0) return;
+  if (rule === 'bell' && (S.bossTimer -= dt) <= 0) {            // the bell: three guards out of the castle every 18 s
+    S.bossTimer = 18; castle.atkT = S.t;
+    const hz = castle.z + castle.r + 1.6;
+    for (const u of summon(S, 1, 'gang', 1, castle.x, castle.z + castle.r + 0.3, 3, castle.id)) u.home = { x: castle.x + (S.rnd() - 0.5) * 1.6, z: hz + (S.rnd() - 0.5) * 0.6 };
+  }
+  if (rule === 'mend') for (const t of S.towers) if (t.team === 1 && t.hp > 0 && t.hp < t.maxHp && S.t - t.hitT > 5) {   // towers left alone 5 s mend 3 % a second
+    t.hp = Math.min(t.maxHp, t.hp + t.maxHp * 0.03 * dt);
+    if (Math.floor(S.t * 2) !== Math.floor((S.t - dt) * 2)) S.fx.push({ t: S.t, kind: 'heal', x: t.x, z: t.z, r: 0.9 });
+  }
 }
 function tieBreak(S) {
   if (S.flags[0] !== S.flags[1]) return S.flags[0] > S.flags[1] ? 0 : 1;
