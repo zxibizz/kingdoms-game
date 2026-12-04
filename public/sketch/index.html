@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#14161c">
+<title>&#x42d;&#x441;&#x43a;&#x438;&#x437;&#x44b; · &#x414;&#x432;&#x430; &#x43a;&#x43e;&#x440;&#x43e;&#x43b;&#x435;&#x432;&#x441;&#x442;&#x432;&#x430;</title>
+<style>
+  /* The sketch index: three abstract directions to try on a phone. Links name index.html explicitly: the game's
+     service worker answers an unknown page with the game itself. */
+  * { box-sizing: border-box; margin: 0; }
+  html, body { background: #14161c; color: #eef0f6; font: 16px/1.35 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
+  body { min-height: 100vh; padding: calc(env(safe-area-inset-top) + 28px) 18px calc(env(safe-area-inset-bottom) + 24px); display: flex; flex-direction: column; align-items: center; }
+  .top { width: min(440px, 100%); display: flex; justify-content: space-between; align-items: baseline; }
+  .top a { color: #8d93a6; text-decoration: none; font-size: 14px; }
+  h1 { font-size: 30px; letter-spacing: -0.02em; margin: 18px 0 6px; width: min(440px, 100%); }
+  p.sub { color: #9aa0b4; width: min(440px, 100%); margin-bottom: 22px; }
+  a.card { display: flex; gap: 16px; align-items: center; width: min(440px, 100%); padding: 16px; margin-bottom: 14px; border-radius: 20px; text-decoration: none; color: inherit; transition: transform .12s; }
+  a.card:active { transform: scale(.97); }
+  a.card canvas { flex: none; width: 84px; height: 84px; border-radius: 16px; }
+  a.card b { display: block; font-size: 21px; margin-bottom: 3px; }
+  a.card span { display: block; font-size: 14px; opacity: .8; }
+  a.card i { display: inline-block; font-style: normal; font-size: 12px; padding: 2px 8px; border-radius: 99px; margin-top: 8px; }
+  a.card.neon { background: linear-gradient(135deg, #0b1024, #121a3a); box-shadow: inset 0 0 0 1px #2a3a7a; }
+  .neon i { background: #1d2a66; color: #9fc0ff; }
+  a.card.paper { background: #f4ecdd; color: #2f2a24; box-shadow: 0 6px 0 #d9ccb4; }
+  .paper i { background: #e6dac3; color: #6b5a40; }
+  a.card.soft { background: linear-gradient(180deg, #cfeaff, #e7f7d8); color: #1f3550; box-shadow: 0 6px 0 #b8d6a8; }
+  .soft i { background: #ffffffaa; color: #3a5a7a; }
+  .note { color: #6f7588; font-size: 13px; width: min(440px, 100%); margin-top: 8px; }
+</style>
+</head>
+<body>
+  <div class="top"><a href="../index.html">← &#x432; &#x438;&#x433;&#x440;&#x443;</a><a href="#" onclick="return false">&#x442;&#x440;&#x438; &#x43d;&#x430;&#x43f;&#x440;&#x430;&#x432;&#x43b;&#x435;&#x43d;&#x438;&#x44f;</a></div>
+  <h1>&#x42d;&#x441;&#x43a;&#x438;&#x437;&#x44b;</h1>
+  <p class="sub">&#x41e;&#x434;&#x438;&#x43d; &#x431;&#x43e;&#x439; &#x43f;&#x440;&#x43e;&#x442;&#x438;&#x432; &#x43a;&#x43e;&#x43c;&#x43f;&#x44c;&#x44e;&#x442;&#x435;&#x440;&#x430; &#x432; &#x43a;&#x430;&#x436;&#x434;&#x43e;&#x43c;. &#x41f;&#x43e;&#x43f;&#x440;&#x43e;&#x431;&#x443;&#x439; &#x432;&#x441;&#x435; &#x442;&#x440;&#x438; &#x441; &#x442;&#x435;&#x43b;&#x435;&#x444;&#x43e;&#x43d;&#x430; &#x438; &#x441;&#x43a;&#x430;&#x436;&#x438;, &#x447;&#x442;&#x43e; &#x446;&#x435;&#x43f;&#x43b;&#x44f;&#x435;&#x442; — &#x438; &#x43a;&#x430;&#x440;&#x442;&#x438;&#x43d;&#x43a;&#x430;, &#x438; &#x441;&#x430;&#x43c; &#x431;&#x43e;&#x439;.</p>
+  <a class="card neon" href="flows/index.html"><canvas data-k="neon" width="168" height="168"></canvas><div><b>&#x41f;&#x43e;&#x442;&#x43e;&#x43a;&#x438;</b><span>&#x421;&#x432;&#x430;&#x439;&#x43f; &#x43e;&#x442; &#x441;&#x432;&#x43e;&#x435;&#x433;&#x43e; &#x443;&#x437;&#x43b;&#x430; &#x43a; &#x447;&#x443;&#x436;&#x43e;&#x43c;&#x443; — &#x43b;&#x435;&#x442;&#x438;&#x442; &#x43f;&#x43e;&#x442;&#x43e;&#x43a; &#x442;&#x43e;&#x447;&#x435;&#x43a;. &#x417;&#x430;&#x445;&#x432;&#x430;&#x442;&#x438; &#x432;&#x441;&#x451; &#x43f;&#x43e;&#x43b;&#x435;.</span><i>&#x43d;&#x435;&#x43e;&#x43d; &#x432; &#x442;&#x435;&#x43c;&#x43d;&#x43e;&#x442;&#x435;</i></div></a>
+  <a class="card paper" href="swarm/index.html"><canvas data-k="paper" width="168" height="168"></canvas><div><b>&#x420;&#x43e;&#x439;</b><span>&#x412;&#x44b;&#x43f;&#x443;&#x441;&#x43a;&#x430;&#x439; &#x432;&#x43e;&#x43b;&#x43d;&#x44b; &#x444;&#x438;&#x433;&#x443;&#x440; &#x43d;&#x430; &#x434;&#x432;&#x435; &#x434;&#x43e;&#x440;&#x43e;&#x436;&#x43a;&#x438;, &#x432;&#x44b;&#x431;&#x438;&#x440;&#x430;&#x439; &#x43f;&#x440;&#x430;&#x432;&#x438;&#x43b;&#x430; — &#x438; &#x441;&#x43c;&#x43e;&#x442;&#x440;&#x438; &#x446;&#x435;&#x43f;&#x43d;&#x44b;&#x435; &#x440;&#x435;&#x430;&#x43a;&#x446;&#x438;&#x438;.</span><i>&#x431;&#x443;&#x43c;&#x430;&#x433;&#x430; &#x438; &#x442;&#x435;&#x43d;&#x438;</i></div></a>
+  <a class="card soft" href="merge/index.html"><canvas data-k="soft" width="168" height="168"></canvas><div><b>&#x421;&#x43b;&#x438;&#x44f;&#x43d;&#x438;&#x435;</b><span>&#x41a;&#x430;&#x440;&#x442;&#x44b;-&#x444;&#x438;&#x433;&#x443;&#x440;&#x44b;; &#x43f;&#x43e;&#x441;&#x442;&#x430;&#x432;&#x44c; &#x444;&#x438;&#x433;&#x443;&#x440;&#x443; &#x43a; &#x442;&#x430;&#x43a;&#x43e;&#x439; &#x436;&#x435; — &#x43e;&#x43d;&#x438; &#x441;&#x43e;&#x43b;&#x44c;&#x44e;&#x442;&#x441;&#x44f; &#x432; &#x431;&#x43e;&#x43b;&#x44c;&#x448;&#x443;&#x44e;.</span><i>&#x444;&#x438;&#x433;&#x443;&#x440;&#x44b; &#x441; &#x445;&#x430;&#x440;&#x430;&#x43a;&#x442;&#x435;&#x440;&#x43e;&#x43c;</i></div></a>
+  <p class="note">&#x42d;&#x442;&#x43e; &#x43d;&#x430;&#x431;&#x440;&#x43e;&#x441;&#x43a;&#x438; &#x43d;&#x430;&#x43f;&#x440;&#x430;&#x432;&#x43b;&#x435;&#x43d;&#x438;&#x44f;, &#x430; &#x43d;&#x435; &#x433;&#x43e;&#x442;&#x43e;&#x432;&#x430;&#x44f; &#x438;&#x433;&#x440;&#x430;: &#x431;&#x435;&#x437; &#x437;&#x432;&#x443;&#x43a;&#x430;, &#x431;&#x435;&#x437; &#x437;&#x430;&#x431;&#x435;&#x433;&#x430; &#x438; &#x43d;&#x430;&#x433;&#x440;&#x430;&#x434;.</p>
+<script>
+// a tiny live picture on each card, in the sketch's own look
+const cvs = [...document.querySelectorAll('canvas[data-k]')];
+function draw(t) {
+  for (const c of cvs) {
+    const g = c.getContext('2d'), k = c.dataset.k, W = c.width;
+    g.clearRect(0, 0, W, W);
+    if (k === 'neon') {
+      g.fillStyle = '#070a18'; g.fillRect(0, 0, W, W); g.globalCompositeOperation = 'lighter';
+      const node = (x, y, r, col) => { const gr = g.createRadialGradient(x, y, 0, x, y, r * 2.2); gr.addColorStop(0, col); gr.addColorStop(0.35, col + '88'); gr.addColorStop(1, col + '00'); g.fillStyle = gr; g.beginPath(); g.arc(x, y, r * 2.2, 0, 7); g.fill(); };
+      node(40, 128, 16, '#4aa8ff'); node(128, 40, 16, '#ff5a4a');
+      for (let i = 0; i < 9; i++) { const f = ((t / 1400 + i / 9) % 1), x = 40 + 88 * f, y = 128 - 88 * f; node(x, y, 3, '#7cc4ff'); }
+      g.globalCompositeOperation = 'source-over';
+    } else if (k === 'paper') {
+      g.fillStyle = '#efe4cf'; g.fillRect(0, 0, W, W);
+      const sh = (fn, col) => { g.save(); g.translate(4, 6); g.fillStyle = 'rgba(80,60,30,.22)'; fn(); g.fill(); g.restore(); g.fillStyle = col; fn(); g.fill(); };
+      for (let i = 0; i < 5; i++) { const y = 150 - ((t / 22 + i * 34) % 170), x = 50 + (i % 2) * 14; sh(() => { g.beginPath(); g.moveTo(x, y - 12); g.lineTo(x + 12, y + 9); g.lineTo(x - 12, y + 9); g.closePath(); }, '#3d7be0'); }
+      for (let i = 0; i < 4; i++) { const y = 10 + ((t / 30 + i * 42) % 170), x = 112 + (i % 2) * 10; sh(() => { g.beginPath(); g.rect(x - 11, y - 11, 22, 22); }, '#e5543f'); }
+    } else {
+      const gr = g.createLinearGradient(0, 0, 0, W); gr.addColorStop(0, '#bfe3ff'); gr.addColorStop(1, '#d9f2c4'); g.fillStyle = gr; g.fillRect(0, 0, W, W);
+      const b = Math.abs(Math.sin(t / 260)), x = 84, y = 108 - b * 22, sq = 1 + (1 - b) * 0.18;
+      g.fillStyle = 'rgba(40,70,40,.18)'; g.beginPath(); g.ellipse(x, 136, 30 - b * 8, 7, 0, 0, 7); g.fill();
+      g.save(); g.translate(x, y); g.scale(sq, 1 / sq);
+      const body = g.createLinearGradient(0, -34, 0, 34); body.addColorStop(0, '#6fb6ff'); body.addColorStop(1, '#2f6fe0'); g.fillStyle = body;
+      g.beginPath(); g.roundRect(-34, -34, 68, 68, 18); g.fill();
+      const blink = (t % 3200) < 140 ? 0.15 : 1;
+      for (const ex of [-13, 13]) { g.fillStyle = '#fff'; g.beginPath(); g.ellipse(ex, -6, 8, 10 * blink, 0, 0, 7); g.fill(); g.fillStyle = '#1b2a48'; g.beginPath(); g.ellipse(ex + 2, -4, 4, 5.5 * blink, 0, 0, 7); g.fill(); }
+      g.fillStyle = 'rgba(255,255,255,.45)'; g.beginPath(); g.roundRect(-26, -28, 30, 9, 5); g.fill();
+      g.restore();
+    }
+  }
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>

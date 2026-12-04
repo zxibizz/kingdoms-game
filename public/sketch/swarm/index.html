@@ -1,0 +1,1387 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#f1e9da">
+<title>&#x420;&#x43e;&#x439; — &#x44d;&#x441;&#x43a;&#x438;&#x437;</title>
+<style>
+  html, body {
+    margin: 0; height: 100%; overflow: hidden; background: #f1e9da;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #back {
+    position: fixed; z-index: 3;
+    left: calc(10px + env(safe-area-inset-left)); top: calc(8px + env(safe-area-inset-top));
+    padding: 5px 8px; font-size: 13px; font-weight: 500; letter-spacing: .01em;
+    color: #8b7a62; text-decoration: none; border-radius: 10px;
+  }
+  #back:active { background: rgba(120, 90, 50, .08); }
+  #probe {
+    position: fixed; visibility: hidden; pointer-events: none;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  #end {
+    position: fixed; inset: 0; z-index: 4; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 10px;
+    background: rgba(241, 233, 218, .72); opacity: 0; pointer-events: none;
+    transition: opacity .45s ease;
+  }
+  #end.on { opacity: 1; pointer-events: auto; }
+  #end .t { font-size: 52px; font-weight: 800; letter-spacing: -.02em; color: #2a6fd6; transform: translateY(8px); transition: transform .5s cubic-bezier(.2,1.4,.4,1); }
+  #end.lose .t { color: #d2463b; }
+  #end.on .t { transform: none; }
+  #end .sub { font-size: 15px; color: #8b7a62; margin-bottom: 18px; }
+  #end button {
+    font: inherit; font-size: 17px; font-weight: 700; color: #fff; border: 0; cursor: pointer;
+    padding: 15px 38px; border-radius: 16px; background: #2f7fe3;
+    box-shadow: inset 0 1.5px 0 rgba(255,255,255,.45), 0 5px 0 #1f5fbf, 0 10px 18px rgba(70,48,20,.25);
+    transition: transform .08s ease, box-shadow .08s ease;
+  }
+  #end.lose button { background: #e05a4c; box-shadow: inset 0 1.5px 0 rgba(255,255,255,.45), 0 5px 0 #b23a30, 0 10px 18px rgba(70,48,20,.25); }
+  #end button:active { transform: translateY(4px); box-shadow: inset 0 1.5px 0 rgba(255,255,255,.45), 0 1px 0 #1f5fbf, 0 4px 8px rgba(70,48,20,.25); }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<a id="back" href="../index.html">← &#x44d;&#x441;&#x43a;&#x438;&#x437;&#x44b;</a>
+<div id="probe"></div>
+<div id="end"><div class="t">&#x41f;&#x43e;&#x431;&#x435;&#x434;&#x430;</div><div class="sub"></div><button id="again">&#x415;&#x449;&#x451; &#x440;&#x430;&#x437;</button></div>
+<script>
+'use strict';
+(() => {
+// ---------- setup ----------
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+const endEl = document.getElementById('end');
+const qs = new URLSearchParams(location.search);
+const SPEED = Math.max(0.1, Math.min(60, parseFloat(qs.get('speed')) || 1));
+
+// world (logical units); the field is scaled to fit the screen
+const WW = 400, WH = 680, DT = 1 / 60;
+const P = 0, E = 1;
+const TRI = 0, SQ = 1, CI = 2, DOT = 3;
+const LANES = [108, 292], LANE_HALF = 74;
+const BASE_T = 54, BASE_B = WH - 54;       // inner edges of enemy / player bases
+const TIME_LIMIT = 150, RULE_EVERY = 25, BASE_HP = 130, MANA_MAX = 10;
+const CELL = 30, GC = Math.ceil(WW / CELL), GR = Math.ceil(WH / CELL);
+
+// unit types
+const UT = [
+  { r: 8,   hp: 8,  speed: 80, mass: 0.6,  dps: 0,  pool: 26, base: 3 },   // triangle: pierces
+  { r: 12,  hp: 72, speed: 27, mass: 4,    dps: 13, base: 8 },             // square: tank, pushes
+  { r: 10,  hp: 30, speed: 36, mass: 1.3,  dps: 3,  heal: 9, base: 4 },    // circle: heals allies
+  { r: 4.8, hp: 6,  speed: 52, mass: 0.35, dps: 5,  base: 1.5 },           // dot: swarm
+];
+const BIG = { r: 18, hp: 110, mass: 3.6, dps: 6, heal: 18, base: 10 };
+const SQUADS = [
+  { type: DOT, n: 16, cost: 2 },
+  { type: TRI, n: 5,  cost: 3 },
+  { type: CI,  n: 4,  cost: 3 },
+  { type: SQ,  n: 3,  cost: 4 },
+];
+const VAL = [0.6, 1.33, 0.75, 0.125];   // value per unit (for the AI)
+
+const COL = [
+  ['#2f86ea', '#1e5cc2', '#4fb0f2', '#3a8ee8'],   // player
+  ['#ef634e', '#c63c35', '#ff8a6e', '#e8533e'],   // enemy
+];
+const BASECOL = ['#2a6fd6', '#d8473b'];
+const SHADOW = 'rgba(78,52,22,';
+const INK = '#3b3125', INK2 = '#8b7a62';
+
+// player rules (picked every RULE_EVERY seconds)
+const RULES = {
+  split:    '\u041f\u0430\u0432\u0448\u0438\u0439 \u043a\u0432\u0430\u0434\u0440\u0430\u0442 — \u0434\u0432\u0430 \u0442\u0440\u0435\u0443\u0433\u043e\u043b\u044c\u043d\u0438\u043a\u0430',
+  merge:    '\u0422\u0440\u0438 \u043a\u0440\u0443\u0433\u0430 \u0441\u043b\u0438\u0432\u0430\u044e\u0442\u0441\u044f \u0432 \u0431\u043e\u043b\u044c\u0448\u043e\u0439',
+  ricochet: '\u0422\u0440\u0435\u0443\u0433\u043e\u043b\u044c\u043d\u0438\u043a\u0438 \u043b\u0435\u0442\u044f\u0442 \u0440\u0438\u043a\u043e\u0448\u0435\u0442\u043e\u043c',
+  swarm2:   '\u0420\u043e\u0439 \u0432\u0434\u0432\u043e\u0435 \u0431\u043e\u043b\u044c\u0448\u0435',
+  shrapnel: '\u041e\u0431\u0440\u044b\u0432\u043a\u0438 \u0432\u0440\u0430\u0433\u043e\u0432 \u0440\u0430\u043d\u044f\u0442 \u0432\u0440\u0430\u0433\u043e\u0432',
+  convert:  '\u041f\u0430\u0432\u0448\u0438\u0439 \u0432\u0440\u0430\u0433 — \u0442\u0432\u043e\u044f \u0442\u043e\u0447\u043a\u0430',
+  push:     '\u041a\u0432\u0430\u0434\u0440\u0430\u0442\u044b \u043e\u0442\u0431\u0440\u0430\u0441\u044b\u0432\u0430\u044e\u0442 \u0432\u0440\u0430\u0433\u043e\u0432',
+  tridots:  '\u0422\u0440\u0435\u0443\u0433\u043e\u043b\u044c\u043d\u0438\u043a \u0440\u0430\u0441\u0441\u044b\u043f\u0430\u0435\u0442\u0441\u044f \u0432 \u0442\u043e\u0447\u043a\u0438',
+};
+
+// ---------- helpers ----------
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const rnd = (a, b) => a + Math.random() * (b - a);
+const easeOut = t => 1 - (1 - t) * (1 - t) * (1 - t);
+const backOut = t => { const c = 1.9; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); };
+function mix(hex, hex2, k) {
+  const a = parseInt(hex.slice(1), 16), b = parseInt(hex2.slice(1), 16);
+  const r = Math.round(((a >> 16) & 255) * (1 - k) + ((b >> 16) & 255) * k);
+  const g = Math.round(((a >> 8) & 255) * (1 - k) + ((b >> 8) & 255) * k);
+  const bl = Math.round((a & 255) * (1 - k) + (b & 255) * k);
+  return `rgb(${r},${g},${bl})`;
+}
+function rrect(g, x, y, w, h, r) {
+  g.beginPath();
+  g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
+}
+
+// ---------- view / layout ----------
+const view = { dpr: 1, W: 0, H: 0, S: 1, ox: 0, oy: 0, K: 1, sa: { t: 0, r: 0, b: 0, l: 0 } };
+const ui = { cards: [], mana: null, panelTop: 0 };
+let bg = null, spr = null, baseSpr = null, cardShadow = null, ruleShadow = null;
+
+function readSafe() {
+  const cs = getComputedStyle(document.getElementById('probe'));
+  view.sa = { t: parseFloat(cs.paddingTop) || 0, r: parseFloat(cs.paddingRight) || 0,
+              b: parseFloat(cs.paddingBottom) || 0, l: parseFloat(cs.paddingLeft) || 0 };
+}
+
+function layout() {
+  readSafe();
+  const dpr = view.dpr = Math.min(2, window.devicePixelRatio || 1);
+  const W = view.W = window.innerWidth, H = view.H = window.innerHeight;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  const sa = view.sa;
+  const topH = sa.t + 38, panelH = sa.b + 122;
+  const availW = W - sa.l - sa.r - 6, availH = H - topH - panelH;
+  view.S = Math.max(0.3, Math.min(availW / WW, availH / WH));
+  view.ox = sa.l + (W - sa.l - sa.r - WW * view.S) / 2;
+  view.oy = topH + (availH - WH * view.S) / 2;
+  view.K = dpr * view.S;
+  // bottom panel: mana pips + four squad cards
+  const pw = Math.min(W - sa.l - sa.r - 24, 440);
+  const px = (W - pw) / 2;
+  const top = H - sa.b - 116;
+  ui.panelTop = top;
+  ui.mana = { x: px, y: top + 4, w: pw, h: 12 };
+  const gap = 10, cw = (pw - gap * 3) / 4, ch = 82;
+  ui.cards = SQUADS.map((q, i) => ({ x: px + i * (cw + gap), y: top + 28, w: cw, h: ch, lift: 0, press: 0, shake: 0 }));
+  spr = makeSprites();
+  bg = makeBackground();
+  document.body.style.backgroundImage = `url(${bg.toDataURL('image/jpeg', 0.92)})`;
+  document.body.style.backgroundSize = `${W}px ${H}px`;
+  baseSpr = [makeBaseSprite(P), makeBaseSprite(E)];
+  cardShadow = shadowRR(ui.cards[0].w, ui.cards[0].h, 14, 7);
+}
+
+// world <-> screen
+const toScreen = (x, y) => [view.ox + x * view.S, view.oy + y * view.S];
+const toWorld = (sx, sy) => [(sx - view.ox) / view.S, (sy - view.oy) / view.S];
+
+// ---------- sprites (paper cut-outs, rendered once) ----------
+function shapePath(g, type, r, rot) {
+  g.beginPath();
+  if (type === CI || type === DOT) { g.arc(0, 0, r, 0, Math.PI * 2); return; }
+  if (type === SQ) {
+    const c = Math.cos(rot), s = Math.sin(rot), h = r * 0.9, k = r * 0.18;
+    // rounded square, rotated
+    const pts = [[-h, -h], [h, -h], [h, h], [-h, h]].map(([x, y]) => [x * c - y * s, x * s + y * c]);
+    g.moveTo((pts[0][0] + pts[1][0]) / 2, (pts[0][1] + pts[1][1]) / 2);
+    for (let i = 1; i <= 4; i++) { const a = pts[i % 4], b = pts[(i + 1) % 4]; g.arcTo(a[0], a[1], (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, k); }
+    g.closePath(); return;
+  }
+  const c = Math.cos(rot), s = Math.sin(rot);
+  const pts = [[0, -1.32 * r], [1.08 * r, 0.78 * r], [-1.08 * r, 0.78 * r]];
+  pts.forEach(([x, y], i) => { const X = x * c - y * s, Y = x * s + y * c; i ? g.lineTo(X, Y) : g.moveTo(X, Y); });
+  g.closePath();
+}
+
+function makeCanvas(w, h) { const c = document.createElement('canvas'); c.width = Math.max(1, Math.ceil(w)); c.height = Math.max(1, Math.ceil(h)); return c; }
+
+// body: flat colour, light rim on the top-left edge, faint fibres
+function bodySprite(type, color, r, rot, res) {
+  const size = (r * 2.9 + 3) * res, c = makeCanvas(size, size), g = c.getContext('2d');
+  g.translate(c.width / 2, c.height / 2); g.scale(res, res);
+  g.save(); shapePath(g, type, r, rot); g.clip();
+  g.fillStyle = mix(color, '#ffffff', 0.62); g.fillRect(-r * 2, -r * 2, r * 4, r * 4);
+  const rim = clamp(r * 0.13, 0.55, 1.5);
+  g.translate(rim * 0.7, rim * 1.0);
+  shapePath(g, type, r, rot);
+  const gr = g.createLinearGradient(-r, -r, r, r);
+  gr.addColorStop(0, mix(color, '#ffffff', 0.1)); gr.addColorStop(1, mix(color, '#000000', 0.1));
+  g.fillStyle = gr; g.fill();
+  g.translate(-rim * 0.7, -rim * 1.0);
+  for (let i = 0; i < r * 3; i++) {   // paper fibres
+    g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.05)';
+    g.fillRect(rnd(-r, r), rnd(-r, r), rnd(0.3, 1.4), 0.25);
+  }
+  g.restore();
+  return { c, res };
+}
+function silhouette(type, r, rot, res, fill, blur) {
+  const size = (r * 2.9 + 3 + blur * 3) * res, c = makeCanvas(size, size), g = c.getContext('2d');
+  const OFF = 4000;
+  if (blur > 0) {   // blurred via shadow of an off-canvas shape (works everywhere, once)
+    g.setTransform(res, 0, 0, res, c.width / 2 - OFF, c.height / 2);
+    g.shadowColor = fill; g.shadowBlur = blur * res; g.shadowOffsetX = OFF;
+    shapePath(g, type, r, rot); g.fillStyle = '#000'; g.fill();
+  } else {
+    g.setTransform(res, 0, 0, res, c.width / 2, c.height / 2);
+    shapePath(g, type, r, rot); g.fillStyle = fill; g.fill();
+  }
+  return { c, res };
+}
+const TRI_STEPS = 32;
+function makeSprites() {
+  const res = view.K * 1.6;
+  const s = { body: [[], []], tri: [[], []], big: [], shadow: [], shadowBig: null, white: [], whiteBig: null, res };
+  for (let t = 0; t < 2; t++) {
+    for (let k = 0; k < 4; k++) s.body[t][k] = bodySprite(k, COL[t][k], UT[k].r, 0, res);
+    for (let i = 0; i < TRI_STEPS; i++) s.tri[t][i] = bodySprite(TRI, COL[t][TRI], UT[TRI].r, i / TRI_STEPS * Math.PI * 2, res);
+    s.big[t] = bodySprite(CI, COL[t][CI], BIG.r, 0, res);
+  }
+  for (let k = 0; k < 4; k++) {
+    s.shadow[k] = silhouette(k, UT[k].r, 0, res, SHADOW + '0.34)', 1.6);
+    s.white[k] = silhouette(k, UT[k].r * 1.04, 0, res, '#fffdf7', 0);
+  }
+  s.shadowBig = silhouette(CI, BIG.r, 0, res, SHADOW + '0.34)', 2.2);
+  s.whiteBig = silhouette(CI, BIG.r * 1.04, 0, res, '#fffdf7', 0);
+  return s;
+}
+
+// draw sprite centred at world (x,y); sc = scale, sx/sy = stretch
+let shX = 0, shY = 0;   // screen shake offset (device px)
+function blit(sp, x, y, sc, ang, sx, sy) {
+  const K = view.K, f = sc * K / sp.res;
+  const px = view.ox * view.dpr + x * K + shX, py = view.oy * view.dpr + y * K + shY;
+  if (ang) {
+    const c = Math.cos(ang), s = Math.sin(ang);
+    ctx.setTransform(c * f * sx, s * f * sx, -s * f * sy, c * f * sy, px, py);
+  } else ctx.setTransform(f * sx, 0, 0, f * sy, px, py);
+  ctx.drawImage(sp.c, -sp.c.width / 2, -sp.c.height / 2);
+}
+// draw sprite in UI (css px); pxPerUnit = css px per world unit
+function blitUI(sp, x, y, pxPerUnit, ang = 0) {
+  const d = view.dpr, f = pxPerUnit * d / sp.res;
+  const c = Math.cos(ang), s = Math.sin(ang);
+  ctx.setTransform(c * f, s * f, -s * f, c * f, x * d, y * d);
+  ctx.drawImage(sp.c, -sp.c.width / 2, -sp.c.height / 2);
+}
+function triIndex(ang) { let a = ang % (Math.PI * 2); if (a < 0) a += Math.PI * 2; return Math.round(a / (Math.PI * 2) * TRI_STEPS) % TRI_STEPS; }
+// a unit-looking shape in the UI, with its paper shadow
+function shapeUI(type, team, x, y, ppu, ang = 0, big = false, alpha = 1) {
+  ctx.globalAlpha = alpha * 0.9;
+  const sh = big ? spr.shadowBig : spr.shadow[type];
+  blitUI(sh, x + 1.6 * ppu * 0.8, y + 2.3 * ppu * 0.8, ppu, ang);
+  ctx.globalAlpha = alpha;
+  if (type === TRI) { const i = triIndex(ang); blitUI(spr.tri[team][i], x, y, ppu, ang - i / TRI_STEPS * Math.PI * 2); }
+  else blitUI(big ? spr.big[team] : spr.body[team][type], x, y, ppu);
+  ctx.globalAlpha = 1;
+  ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+}
+
+// ---------- background: cream paper with code-drawn texture ----------
+function makeBackground() {
+  const c = makeCanvas(cv.width, cv.height), g = c.getContext('2d');
+  const w = c.width, h = c.height, d = view.dpr;
+  g.fillStyle = '#f1e9da'; g.fillRect(0, 0, w, h);
+  // soft mottling
+  for (let i = 0; i < 14; i++) {
+    const x = Math.random() * w, y = Math.random() * h, r = rnd(80, 240) * d;
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    const light = Math.random() < 0.5;
+    gr.addColorStop(0, light ? 'rgba(255,253,247,0.10)' : 'rgba(255,250,240,0.05)');
+    gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  // grain
+  const img = g.getImageData(0, 0, w, h), px = img.data;
+  for (let i = 0; i < px.length; i += 4) {
+    const n = (Math.random() - 0.5) * 7;
+    px[i] += n; px[i + 1] += n; px[i + 2] += n * 0.9;
+  }
+  g.putImageData(img, 0, 0);
+  // fibres
+  g.lineCap = 'round';
+  for (let i = 0; i < (w * h) / 5000; i++) {
+    const x = Math.random() * w, y = Math.random() * h, a = Math.random() * Math.PI, l = rnd(4, 16) * d;
+    g.strokeStyle = Math.random() < 0.55 ? 'rgba(255,255,250,0.35)' : 'rgba(140,105,60,0.07)';
+    g.lineWidth = rnd(0.4, 1) * d;
+    g.beginPath(); g.moveTo(x, y);
+    g.quadraticCurveTo(x + Math.cos(a) * l * 0.5 + rnd(-2, 2) * d, y + Math.sin(a) * l * 0.5 + rnd(-2, 2) * d, x + Math.cos(a) * l, y + Math.sin(a) * l);
+    g.stroke();
+  }
+  // vignette
+  const vg = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.3, w / 2, h / 2, Math.max(w, h) * 0.75);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(150,112,60,0.07)');
+  g.fillStyle = vg; g.fillRect(0, 0, w, h);
+
+  // field: two debossed lanes
+  const K = view.K;
+  g.setTransform(K, 0, 0, K, view.ox * d, view.oy * d);
+  for (const lx of LANES) {
+    const x = lx - LANE_HALF, y = BASE_T + 10, lw = LANE_HALF * 2, lh = BASE_B - BASE_T - 20, r = 16;
+    g.save();
+    rrect(g, x, y, lw, lh, r); g.fillStyle = 'rgba(150,115,70,0.045)'; g.fill();
+    g.clip();
+    // inner shadow along the top-left edge
+    g.shadowColor = 'rgba(90,60,25,0.22)'; g.shadowBlur = 6 * K; g.shadowOffsetX = 1.5 * K; g.shadowOffsetY = 2.2 * K;
+    rrect(g, x, y, lw, lh, r); g.rect(x - 60, y - 60, lw + 120, lh + 120);
+    g.fillStyle = '#f1e9da'; g.fill('evenodd');
+    g.restore();
+    // highlight on the lower-right lip
+    g.save();
+    g.lineWidth = 1.2; g.strokeStyle = 'rgba(255,253,246,0.9)';
+    g.translate(0.8, 1); rrect(g, x, y, lw, lh, r); g.stroke();
+    g.restore();
+    g.lineWidth = 0.6; g.strokeStyle = 'rgba(120,88,48,0.14)'; rrect(g, x, y, lw, lh, r); g.stroke();
+    // faint pressed chevrons
+    g.strokeStyle = 'rgba(120,88,48,0.07)'; g.lineWidth = 2; g.lineJoin = 'round';
+    for (let yy = y + 60; yy < y + lh - 40; yy += 76) {
+      g.beginPath(); g.moveTo(lx - 9, yy + 4); g.lineTo(lx, yy - 3); g.lineTo(lx + 9, yy + 4); g.stroke();
+      g.beginPath(); g.moveTo(lx - 9, yy + 14); g.lineTo(lx, yy + 21); g.lineTo(lx + 9, yy + 14); g.stroke();
+    }
+  }
+  // pencil midline
+  g.setLineDash([5, 7]); g.lineWidth = 1; g.strokeStyle = 'rgba(110,80,45,0.20)';
+  g.beginPath(); g.moveTo(24, WH / 2); g.lineTo(WW - 24, WH / 2); g.stroke(); g.setLineDash([]);
+  return c;
+}
+
+// ---------- state ----------
+const S = window.__s = {};
+let uid = 1;
+const grid = { head: new Int32Array(GC * GR), next: new Int32Array(4096) };
+
+function reset() {
+  Object.assign(S, {
+    time: 0, over: false, winner: null, endTime: null, endReason: '',
+    hp: [BASE_HP, BASE_HP], ghost: [BASE_HP, BASE_HP], baseFlash: [0, 0], baseShake: [0, 0],
+    mana: 5, manaRate: 1 / 1.15, aiRate: 1 / 0.9,
+    units: [], queue: [], bits: [], pluses: [], rings: [], pulses: [],
+    rules: {}, taken: [], nextRule: RULE_EVERY, rule: null, timeScale: 1,
+    sel: -1, firstAct: false, hintA: 1, shake: 0, endShown: false, endT: 0,
+    kills: [0, 0], peakUnits: 0, spent: [0, 0], baseDmg: [0, 0], bdBy: [[0, 0, 0, 0], [0, 0, 0, 0]], sentBy: [[0, 0, 0, 0], [0, 0, 0, 0]],
+  });
+  ai.reset();
+  drag = null;
+  endEl.classList.remove('on', 'lose');
+}
+
+// ---------- units ----------
+function mkUnit(team, type, x, y, lane) {
+  const t = UT[type];
+  const u = {
+    id: uid++, team, type, x, y, vx: 0, vy: team === P ? -t.speed : t.speed, kx: 0, ky: 0,
+    r: t.r, hp: t.hp, maxHp: t.hp, mass: t.mass, dps: t.dps, heal: t.heal || 0,
+    speed: t.speed * rnd(0.93, 1.07), lane, laneX: LANES[lane], slot: x - LANES[lane],
+    pool: t.pool || 0, hits: [], ang: 0, dx: 0, dy: team === P ? -1 : 1,
+    flash: 0, squash: 0, hitT: 0, born: 0, big: false, near: null, nearD: 0, foe: null, foeD: 0,
+    dead: false, pend: 0, healFx: 0, trail: type === TRI ? [] : null, trailT: 0, pushT: 0, wob: rnd(0, 6.28), healed: false,
+  };
+  if (team === P && type === SQ && S.rules.push) { u.mass *= 1.8; u.speed *= 1.2; }
+  if (team === P && type === TRI && S.rules.ricochet) u.pool += 10;
+  return u;
+}
+function addUnit(u) { if (S.units.length < 900) S.units.push(u); return u; }
+
+// formation rows of x-offsets per squad type
+function formation(type, n) {
+  if (type === DOT) { const rows = []; for (let i = 0; i < n; i += 4) rows.push((rows.length % 2 ? [-15, -5, 5, 15] : [-20, -10, 0, 10, 20].slice(0, 4).map(v => v + 5)).slice(0, Math.min(4, n - i))); return rows; }
+  if (type === TRI) return [[0], [-16, 16], [-8, 8]];
+  if (type === CI) return [[-12, 12], [-12, 12]];
+  return [[-27, 0, 27]];
+}
+
+function deploy(team, si, lane) {
+  if (S.over) return false;
+  const q = SQUADS[si];
+  if (team === P) { if (S.mana < q.cost) return false; S.mana -= q.cost; S.firstAct = true; }
+  else { if (ai.mana < q.cost) return false; ai.mana -= q.cost; }
+  S.spent[team] += q.cost; S.sentBy[team][si]++;
+  const n = q.type === DOT && team === P && S.rules.swarm2 ? q.n * 2 : q.n;
+  const rows = formation(q.type, n), y = team === P ? BASE_B - 10 : BASE_T + 10;
+  rows.forEach((row, ri) => row.forEach(ox => {
+    S.queue.push({ t: ri * (q.type === DOT ? 0.08 : 0.14) + rnd(0, 0.03), team, type: q.type, lane,
+      x: LANES[lane] + ox + rnd(-2, 2), y: y + rnd(-2, 2) });
+  }));
+  S.pulses.push({ lane, team, t: 0 });
+  return true;
+}
+
+// ---------- effects ----------
+function shardsFrom(x, y, color, n, size, vx = 0, vy = 0, spread = 1, harm = -1) {
+  for (let i = 0; i < n; i++) {
+    if (S.bits.length > 700) S.bits.shift();
+    const a = Math.random() * Math.PI * 2, sp = rnd(40, 120) * spread;
+    const s = size * rnd(0.6, 1.15);
+    const v = [];
+    for (let k = 0; k < 3; k++) { const aa = k / 3 * Math.PI * 2 + rnd(-0.6, 0.6); v.push(Math.cos(aa) * s * rnd(0.6, 1.2), Math.sin(aa) * s * rnd(0.6, 1.2)); }
+    S.bits.push({ x, y, vx: Math.cos(a) * sp + vx, vy: Math.sin(a) * sp + vy, z: rnd(0.8, 1.6), vz: rnd(4, 9),
+      ang: Math.random() * 6.28, va: rnd(-14, 14), v, color, life: rnd(1.5, 2.3), max: 2.3, harm, used: false });
+  }
+}
+function confetti(u, n) {
+  for (let i = 0; i < n; i++) {
+    if (S.bits.length > 700) S.bits.shift();
+    const a = Math.random() * 6.28, sp = rnd(30, 90), s = rnd(1, 1.9);
+    S.bits.push({ x: u.x, y: u.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, z: 1.2, vz: rnd(3, 7), ang: a, va: rnd(-20, 20),
+      v: [-s, -s * 0.5, s, -s * 0.4, 0, s * 0.8], color: Math.random() < 0.5 ? '#fffaf0' : COL[u.team][u.type], life: rnd(0.4, 0.8), max: 0.8, harm: -1 });
+  }
+}
+
+function damage(u, amt, sharp) {
+  if (u.dead) return;
+  u.hp -= amt;
+  if (sharp || u.hitT <= 0) {
+    u.flash = 1; u.squash = Math.min(1, u.squash + 0.55); u.hitT = 0.22;
+    confetti(u, sharp ? 3 : 2);
+  }
+  if (u.hp <= 0) die(u, true);
+}
+
+function die(u, killed) {
+  if (u.dead) return;
+  u.dead = true;
+  const col = COL[u.team][u.type];
+  const n = u.big ? 6 : u.type === SQ ? 5 + (Math.random() < 0.5 ? 1 : 0) : u.type === CI ? 4 + (Math.random() < 0.5 ? 1 : 0) : u.type === TRI ? 3 + (Math.random() < 0.5 ? 1 : 0) : 3;
+  const harm = killed && u.team === E && S.rules.shrapnel ? E : -1;
+  shardsFrom(u.x, u.y, col, n, u.r * 0.62, u.vx * 0.3, u.vy * 0.3, harm >= 0 ? 1.5 : 1, harm);
+  if (u.type === SQ || u.big) S.shake = Math.max(S.shake, 0.25);
+  if (killed) S.kills[u.team]++;
+  if (S.over) return;
+  // rule triggers
+  if (u.team === P && u.type === SQ && S.rules.split) {
+    for (const s of [-1, 1]) {
+      const t = addUnit(mkUnit(P, TRI, u.x + s * 6, u.y, u.lane));
+      const a = -Math.PI / 2 + s * 0.45; t.dx = Math.cos(a); t.dy = Math.sin(a); t.born = 0.5;
+    }
+    S.rings.push({ x: u.x, y: u.y, r: 6, t: 0, col: COL[P][TRI] });
+  }
+  if (u.team === P && u.type === TRI && S.rules.tridots) {
+    for (let i = 0; i < 3; i++) { const d = addUnit(mkUnit(P, DOT, u.x + rnd(-5, 5), u.y + rnd(-5, 5), u.lane)); d.born = 0.4; }
+  }
+  if (killed && u.team === E && S.rules.convert && (u.type !== DOT || Math.random() < 0.35)) {
+    const d = addUnit(mkUnit(P, DOT, u.x, u.y, u.lane)); d.born = 0.2;
+    S.rings.push({ x: u.x, y: u.y, r: 3, t: 0, col: COL[P][DOT] });
+  }
+}
+
+function baseHit(team, dmg, x) {
+  if (S.over) return;
+  S.hp[team] = Math.max(0, S.hp[team] - dmg); S.baseDmg[team] += dmg;
+  S.baseFlash[team] = 1; S.baseShake[team] = 1;
+  S.shake = Math.max(S.shake, 0.18 + Math.min(0.3, dmg * 0.03));
+  const y = team === E ? BASE_T - 4 : BASE_B + 4;
+  shardsFrom(x, y, BASECOL[team], 3, 4, 0, team === E ? 60 : -60, 0.8);
+  if (S.hp[team] <= 0) finish(team === E ? P : E, 'base');
+}
+
+function finish(winner, reason) {
+  if (S.over) return;
+  S.over = true; S.winner = winner === P ? 'player' : 'enemy'; S.endTime = +S.time.toFixed(2); S.endReason = reason;
+  S.queue.length = 0; S.sel = -1; drag = null;
+  const lose = winner === P ? E : P;
+  if (reason === 'base') {
+    const y = lose === E ? BASE_T - 22 : BASE_B + 22;
+    for (let x = 20; x <= WW - 20; x += 16) shardsFrom(x, y + rnd(-10, 10), BASECOL[lose], 2, 7, 0, lose === E ? 50 : -50, 1.4);
+    S.shake = 1;
+  }
+}
+
+// ---------- simulation ----------
+function step(dt) {
+  if (!S.over) {
+    S.time += dt;
+    S.mana = Math.min(MANA_MAX, S.mana + dt * S.manaRate);
+    if (!S.api.aiOff) ai.update(dt);
+    if (!S.rule && S.time >= S.nextRule && S.time < TIME_LIMIT - 5) startRule();
+    if (S.time >= TIME_LIMIT) {
+      const fp = S.hp[P], fe = S.hp[E];
+      finish(fp > fe ? P : E, 'time');
+    }
+  }
+  for (let i = S.queue.length - 1; i >= 0; i--) {
+    const q = S.queue[i];
+    if ((q.t -= dt) <= 0) { addUnit(mkUnit(q.team, q.type, q.x, q.y, q.lane)); S.queue.splice(i, 1); }
+  }
+  move(dt);
+  resolve(dt);
+  after(dt);
+  rulesTick(dt);
+  effects(dt);
+  S.peakUnits = Math.max(S.peakUnits, S.units.length);
+}
+
+function move(dt) {
+  const k = 1 - Math.exp(-dt * 5), kd = Math.exp(-dt * 6);
+  for (const u of S.units) {
+    if (u.born < 1) u.born = Math.min(1, u.born + dt / 0.3);
+    u.flash = Math.max(0, u.flash - dt * 5);
+    u.squash = Math.max(0, u.squash - dt * 3.5);
+    u.hitT -= dt; u.healFx -= dt; u.pushT -= dt;
+    const fwd = u.team === P ? -1 : 1;
+    if (u.type === TRI) {
+      // without a target the dart turns back to its forward course
+      if (u.dy * fwd < 0.98) { u.dx += (0 - u.dx) * dt * 1.5; u.dy += (fwd - u.dy) * dt * 1.5; const l = Math.hypot(u.dx, u.dy) || 1; u.dx /= l; u.dy /= l; }
+      u.vx = u.dx * u.speed; u.vy = u.dy * u.speed;
+      u.ang = Math.atan2(u.dy, u.dx) + Math.PI / 2;
+      if ((u.trailT -= dt) <= 0) { u.trailT = 0.035; u.trail.push(u.x, u.y); if (u.trail.length > 14) u.trail.splice(0, 2); }
+    } else {
+      let tx, ty;
+      if (u.near && !u.near.dead && u.nearD < u.r + u.near.r + 30) {
+        tx = u.near.x - u.x; ty = u.near.y - u.y;
+        const l = Math.hypot(tx, ty) || 1; tx = tx / l; ty = ty / l * 0.75 + fwd * 0.25;
+      } else {
+        tx = clamp((u.laneX + u.slot - u.x) * 0.03, -0.5, 0.5); ty = fwd;
+      }
+      const l = Math.hypot(tx, ty) || 1;
+      const sp = u.speed * (u.born < 1 ? 0.6 : 1);
+      u.vx += (tx / l * sp - u.vx) * k; u.vy += (ty / l * sp - u.vy) * k;
+      if (u.type === SQ) { u.wob += dt; u.ang = Math.sin(u.wob * 1.3) * 0.06 + u.vx * 0.004; }
+    }
+    u.x += (u.vx + u.kx) * dt; u.y += (u.vy + u.ky) * dt;
+    u.kx *= kd; u.ky *= kd;
+  }
+}
+
+let flip = false;
+function resolve(dt) {
+  const us = S.units, n = us.length;
+  if (grid.next.length < n) grid.next = new Int32Array(n * 2);
+  const head = grid.head, next = grid.next;
+  head.fill(-1);
+  for (let i = 0; i < n; i++) {
+    const u = us[i];
+    u.near = null; u.nearD = 1e9; u.foe = null; u.foeD = 1e9; u.healed = false;
+    const cx = clamp((u.x / CELL) | 0, 0, GC - 1), cy = clamp((u.y / CELL) | 0, 0, GR - 1);
+    u.cx = cx; u.cy = cy;
+    const c = cy * GC + cx; next[i] = head[c]; head[c] = i;
+  }
+  flip = !flip;   // alternate pair roles so array order gives no side an edge
+  for (let it = 0; it < 2; it++) {
+    const first = it === 0;
+    for (let i = 0; i < n; i++) {
+      const a = us[i]; if (a.dead) continue;
+      for (let yy = a.cy - 1; yy <= a.cy + 1; yy++) {
+        if (yy < 0 || yy >= GR) continue;
+        for (let xx = a.cx - 1; xx <= a.cx + 1; xx++) {
+          if (xx < 0 || xx >= GC) continue;
+          for (let j = head[yy * GC + xx]; j !== -1; j = next[j]) if (j > i) { if (flip) pair(us[j], a, first, dt); else pair(a, us[j], first, dt); }
+        }
+      }
+    }
+  }
+}
+
+function pair(a, b, first, dt) {
+  if (a.dead || b.dead) return;
+  let dx = b.x - a.x, dy = b.y - a.y;
+  const rs = a.r + b.r, d2 = dx * dx + dy * dy, reach = rs + 32;
+  if (d2 > reach * reach) return;
+  let d = Math.sqrt(d2);
+  if (d < 1e-3) { dx = rnd(-1, 1); dy = rnd(-1, 1); d = Math.hypot(dx, dy); }
+  const nx = dx / d, ny = dy / d;
+  if (a.team === b.team) {
+    if (first) {
+      if (a.heal && d < rs + 6) healTo(a, b, dt);
+      if (b.heal && d < rs + 6) healTo(b, a, dt);
+    }
+    if (a.type === TRI || b.type === TRI || d >= rs) return;
+    const o = (rs - d) * 0.45, w = b.mass / (a.mass + b.mass);
+    a.x -= nx * o * w; a.y -= ny * o * w; b.x += nx * o * (1 - w); b.y += ny * o * (1 - w);
+    return;
+  }
+  if (a.type === TRI || b.type === TRI) {
+    if (first && d < rs) {
+      if (a.type === TRI && b.type === TRI) { triHit(a, b, true); triHit(b, a, true); }   // darts trade simultaneously
+      else if (a.type === TRI) triHit(a, b); else triHit(b, a);
+    }
+    return;
+  }
+  if (first) {
+    if (d < a.nearD) { a.nearD = d; a.near = b; }
+    if (d < b.nearD) { b.nearD = d; b.near = a; }
+    if (d < rs + 2.5) {
+      if (d < a.foeD) { a.foeD = d; a.foe = b; }
+      if (d < b.foeD) { b.foeD = d; b.foe = a; }
+    }
+  }
+  if (d < rs) {
+    const o = (rs - d) * 0.9, w = b.mass / (a.mass + b.mass);
+    a.x -= nx * o * w; a.y -= ny * o * w; b.x += nx * o * (1 - w); b.y += ny * o * (1 - w);
+  }
+}
+
+function healTo(c, b, dt) {
+  if (b === c || b.hp >= b.maxHp) return;
+  b.hp = Math.min(b.maxHp, b.hp + c.heal * dt);
+  if (c.healFx <= 0) {
+    c.healFx = 0.45;
+    S.pluses.push({ x: b.x + rnd(-4, 4), y: b.y - b.r, t: 0, team: c.team });
+  }
+}
+
+function triHit(t, v, mutual) {
+  if (t.hits.indexOf(v.id) >= 0) return;
+  if (!mutual && (t.dead || v.dead)) return;
+  t.hits.push(v.id); if (t.hits.length > 10) t.hits.shift();
+  const dmg = 8, took = Math.min(dmg, Math.max(0, v.hp));
+  t.pool -= took * (v.type === SQ ? 2 : v.big ? 1.6 : 1) + 1;
+  t.squash = 0.6; t.flash = 0.6;
+  damage(v, dmg, true);
+  if (t.dead) return;
+  if (t.pool <= 0) { die(t, true); return; }
+  if (t.team === P && S.rules.ricochet) {
+    const tg = nearestEnemy(t, 110);
+    if (tg) { const dx = tg.x - t.x, dy = tg.y - t.y, l = Math.hypot(dx, dy) || 1; t.dx = dx / l; t.dy = dy / l; }
+    S.rings.push({ x: t.x, y: t.y, r: 2, t: 0, col: '#ffffff' });
+  }
+}
+function nearestEnemy(t, maxD) {
+  let best = null, bd = maxD * maxD;
+  for (const u of S.units) {
+    if (u.dead || u.team === t.team || t.hits.indexOf(u.id) >= 0) continue;
+    const dx = u.x - t.x, dy = u.y - t.y, d = dx * dx + dy * dy;
+    if (d < bd) { bd = d; best = u; }
+  }
+  return best;
+}
+
+function after(dt) {
+  const us = S.units;
+  for (const u of us) {   // melee: gather first, apply after
+    if (u.dead || !u.foe || u.foe.dead || u.dps <= 0) continue;
+    u.foe.pend += u.dps * dt * (u.type === DOT && u.foe.type === SQ ? 2.2 : 1);
+  }
+  for (const u of us) if (u.pend > 0 && !u.dead) { const p = u.pend; u.pend = 0; damage(u, p, false); }
+  for (const u of us) {
+    if (u.dead) continue;
+    if (u.foe && !u.foe.dead && u.dps > 0) {
+      if (u.team === P && u.type === SQ && S.rules.push && u.pushT <= 0 && !u.foe.dead) {
+        u.pushT = 0.5;
+        const f = u.foe, dx = f.x - u.x, dy = f.y - u.y, l = Math.hypot(dx, dy) || 1;
+        f.kx += dx / l * 110; f.ky += dy / l * 110 - 40; f.squash = 1;
+      }
+    }
+    // stay inside the lane
+    const lo = u.laneX - LANE_HALF + u.r, hi = u.laneX + LANE_HALF - u.r;
+    if (u.x < lo) { u.x = lo; if (u.type === TRI) u.dx = Math.abs(u.dx); }
+    else if (u.x > hi) { u.x = hi; if (u.type === TRI) u.dx = -Math.abs(u.dx); }
+    if (u.y > WH + 10 || u.y < -10) { u.dead = true; continue; }
+    // reaching a base
+    if ((u.team === P && u.y - u.r * 0.4 <= BASE_T) || (u.team === E && u.y + u.r * 0.4 >= BASE_B)) S.bdBy[u.team][u.type]++;
+    if (u.team === P && u.y - u.r * 0.4 <= BASE_T) {
+      baseHit(E, u.big ? BIG.base : UT[u.type].base + (u.type === TRI ? u.pool * 0.12 : 0), u.x);
+      die(u, false);
+    } else if (u.team === E && u.y + u.r * 0.4 >= BASE_B) {
+      baseHit(P, UT[u.type].base + (u.type === TRI ? u.pool * 0.12 : 0), u.x);
+      die(u, false);
+    }
+  }
+  // compact
+  let w = 0;
+  for (let i = 0; i < us.length; i++) if (!us[i].dead) us[w++] = us[i];
+  us.length = w;
+}
+
+let mergeT = 0;
+function rulesTick(dt) {
+  if (!S.rules.merge || (mergeT -= dt) > 0) return;
+  mergeT = 0.2;
+  const cs = S.units.filter(u => u.team === P && u.type === CI && !u.big && !u.dead && u.born >= 1);
+  for (const c of cs) {
+    if (c.dead) continue;
+    const near = cs.filter(o => o !== c && !o.dead && Math.hypot(o.x - c.x, o.y - c.y) < c.r * 2 + 8);
+    if (near.length < 2) continue;
+    const grp = [c, near[0], near[1]];
+    let x = 0, y = 0, hp = 0;
+    for (const g of grp) { x += g.x / 3; y += g.y / 3; hp += g.hp; g.dead = true; }
+    const b = addUnit(mkUnit(P, CI, x, y, c.lane));
+    Object.assign(b, { big: true, r: BIG.r, hp: Math.min(BIG.hp, hp + 30), maxHp: BIG.hp, mass: BIG.mass, dps: BIG.dps, heal: BIG.heal, speed: 30, born: 0.35 });
+    S.rings.push({ x, y, r: 10, t: 0, col: COL[P][CI] });
+    shardsFrom(x, y, '#fffaf0', 5, 2.5, 0, 0, 0.8);
+    S.shake = Math.max(S.shake, 0.3);
+  }
+}
+
+function effects(dt) {
+  // paper scraps: fly up, fall, slide, melt
+  const bits = S.bits;
+  let w = 0;
+  for (let i = 0; i < bits.length; i++) {
+    const b = bits[i];
+    b.life -= dt;
+    if (b.life <= 0) continue;
+    b.x += b.vx * dt; b.y += b.vy * dt;
+    b.vz -= 26 * dt; b.z += b.vz * dt;
+    if (b.z <= 0) { b.z = 0; b.vz = 0; const f = Math.exp(-dt * 9); b.vx *= f; b.vy *= f; b.va *= f; }
+    else { const f = Math.exp(-dt * 1.2); b.vx *= f; b.vy *= f; }
+    b.ang += b.va * dt;
+    bits[w++] = b;
+  }
+  bits.length = w;
+  // sharp scraps cut enemies of their own colour
+  if (S.rules.shrapnel) {
+    for (const b of bits) {
+      if (b.harm < 0 || b.used || b.z <= 0.05) continue;
+      for (const u of S.units) {
+        if (u.dead || u.team !== b.harm) continue;
+        const dx = u.x - b.x, dy = u.y - b.y;
+        if (dx * dx + dy * dy < (u.r + 2.5) * (u.r + 2.5)) { b.used = true; damage(u, 4.5, true); break; }
+      }
+    }
+  }
+  for (const p of S.pluses) p.t += dt;
+  S.pluses = S.pluses.filter(p => p.t < 0.8);
+  for (const r of S.rings) r.t += dt;
+  S.rings = S.rings.filter(r => r.t < 0.5);
+  for (const p of S.pulses) p.t += dt;
+  S.pulses = S.pulses.filter(p => p.t < 0.6);
+  for (let t = 0; t < 2; t++) {
+    S.baseFlash[t] = Math.max(0, S.baseFlash[t] - dt * 4);
+    S.baseShake[t] = Math.max(0, S.baseShake[t] - dt * 3);
+    S.ghost[t] += (S.hp[t] - S.ghost[t]) * Math.min(1, dt * 2.2);
+  }
+}
+
+// ---------- enemy AI: saves for a big wave, defends where pressed, sometimes hits the empty lane ----------
+const ai = {
+  reset() { this.mana = 5; this.target = 7.5; this.think = 1.5; this.wave = []; this.qt = 0; this.plan = ''; this.lastDef = 0; this.defT = -99; },
+  stats() {
+    const st = { press: [0, 0], own: [0, 0], deep: [0, 0], pTot: [0, 0], eTot: [0, 0], comp: [[0, 0, 0, 0], [0, 0, 0, 0]] };
+    for (const u of S.units) {
+      const v = VAL[u.type] * (u.big ? 3 : 1);
+      if (u.team === P) {
+        const prog = clamp((BASE_B - u.y) / (BASE_B - BASE_T), 0, 1);
+        st.press[u.lane] += v * (0.4 + prog * 1.2); st.pTot[u.lane] += v;
+        st.deep[u.lane] = Math.max(st.deep[u.lane], prog); st.comp[u.lane][u.type] += v;
+      } else {
+        const back = clamp((BASE_B - u.y) / (BASE_B - BASE_T), 0, 1);
+        st.own[u.lane] += v * (0.5 + back); st.eTot[u.lane] += v;
+      }
+    }
+    return st;
+  },
+  counter(comp) {
+    let m = 0, k = DOT;
+    for (let i = 0; i < 4; i++) if (comp[i] > m) { m = comp[i]; k = i; }
+    return k === SQ ? 0 : k === DOT ? 1 : k === TRI ? 3 : 1;   // squad index
+  },
+  update(dt) {
+    this.mana = Math.min(MANA_MAX, this.mana + dt * S.aiRate);
+    if (this.wave.length) {   // releasing a planned wave, member by member
+      if ((this.qt -= dt) <= 0 && this.mana >= SQUADS[this.wave[0].si].cost) {
+        const w = this.wave.shift(); deploy(E, w.si, w.lane); this.qt = 0.6;
+      }
+    }
+    if ((this.think -= dt) > 0) return;
+    this.think = 0.4;
+    const st = this.stats();
+    // defend the lane that is pressed hardest
+    // defend: answer the lane where the player outnumbers us, harder the deeper they are
+    const g0 = st.press[0] - st.own[0] * 0.9, g1 = st.press[1] - st.own[1] * 0.9;
+    const dl = g0 > g1 ? 0 : 1, gap = Math.max(g0, g1);
+    if (gap > 0.9) {
+      const si = this.counter(st.comp[dl]);
+      const urgent = st.deep[dl] > 0.5 || gap > 3.5;
+      const reserve = urgent ? 0 : this.wave.length ? 3 : 1;
+      if (this.mana >= SQUADS[si].cost + reserve) {
+        deploy(E, si, dl); this.plan = 'defend'; this.lastDef = dl; this.defT = S.time; return;
+      }
+    }
+    if (!this.wave.length && this.mana >= this.target) {
+      // big wave: counter-attack right after a defence, else strike the emptier lane or press the busy one
+      const empty = st.pTot[0] < st.pTot[1] ? 0 : 1;
+      let lane, plan;
+      if (S.time - this.defT < 6 && st.eTot[this.lastDef] > st.pTot[this.lastDef]) { lane = this.lastDef; plan = 'counter'; }
+      else if (Math.random() < 0.5) { lane = empty; plan = 'empty'; }
+      else { lane = st.pTot[0] > st.pTot[1] ? 0 : 1; plan = 'push'; }
+      const comps = [[3, 2, 0], [3, 1, 0], [1, 1, 0], [3, 0, 2], [0, 0, 1, 2], [3, 0, 1]];
+      const c = comps[(Math.random() * comps.length) | 0];
+      this.wave = c.map(si => ({ si, lane }));
+      this.qt = 0; this.plan = plan;
+      this.target = rnd(7, 10);
+    }
+  },
+};
+
+// ---------- rules ----------
+function startRule() {
+  const left = Object.keys(RULES).filter(k => !S.rules[k]);
+  S.nextRule += RULE_EVERY;
+  if (left.length < 2) return;
+  const a = left.splice((Math.random() * left.length) | 0, 1)[0];
+  const b = left[(Math.random() * left.length) | 0];
+  S.rule = { phase: 'freeze', t: 0, opts: [a, b], chosen: -1 };
+  S.sel = -1; drag = null;
+}
+function pickRule(i) {
+  const r = S.rule;
+  if (!r || r.phase !== 'pick' || r.t < 0.25) return false;
+  const id = r.opts[i];
+  r.chosen = i; r.phase = 'go'; r.t = 0;
+  S.rules[id] = true; S.taken.push(id);
+  S.aiRate *= 1.08;
+  // immediate effect on the board
+  for (const u of S.units.slice()) {
+    if (u.team !== P) continue;
+    if (id === 'swarm2' && u.type === DOT) { const d = addUnit(mkUnit(P, DOT, u.x + rnd(-4, 4), u.y + rnd(-4, 4), u.lane)); d.born = 0; }
+    if (id === 'ricochet' && u.type === TRI) { u.pool += 10; u.flash = 1; }
+    if (id === 'push' && u.type === SQ) { u.mass *= 1.8; u.speed *= 1.2; u.flash = 1; }
+    if (id === 'split' && u.type === SQ) u.flash = 1;
+  }
+  if (id === 'merge') mergeT = 0;
+  return true;
+}
+
+// ---------- frame loop ----------
+let last = performance.now(), acc = 0;
+function frame(now) {
+  const rdt = Math.min(0.05, (now - last) / 1000); last = now;
+  const sdt = rdt * SPEED;
+  updateUI(sdt);
+  acc += sdt * S.timeScale;
+  let n = 0;
+  while (acc >= DT && n < 600) { step(DT); acc -= DT; n++; }
+  if (n >= 600) acc = 0;
+  render();
+  requestAnimationFrame(frame);
+}
+
+function updateUI(dt) {
+  const r = S.rule;
+  if (r) {
+    r.t += dt;
+    if (r.phase === 'freeze') { S.timeScale = Math.max(0, 1 - r.t / 0.35); if (r.t > 0.4) { r.phase = 'pick'; r.t = 0; S.timeScale = 0; } }
+    else if (r.phase === 'pick') S.timeScale = 0;
+    else if (r.phase === 'go') { S.timeScale = clamp((r.t - 0.15) / 0.35, 0, 1); if (r.t > 0.55) { S.rule = null; S.timeScale = 1; } }
+  } else S.timeScale = 1;
+  if (S.firstAct) S.hintA = Math.max(0, S.hintA - dt * 2);
+  S.shake = Math.max(0, S.shake - dt * 2.2);
+  ui.cards.forEach((c, i) => {
+    const target = S.sel === i ? 1 : 0;
+    c.lift += (target - c.lift) * Math.min(1, dt * 14);
+    c.press = Math.max(0, c.press - dt * 5);
+    c.shake = Math.max(0, c.shake - dt * 3);
+  });
+  if (S.over) {
+    S.endT += dt;
+    if (!S.endShown && S.endT > 1.1) {
+      S.endShown = true;
+      const win = S.winner === 'player';
+      endEl.querySelector('.t').textContent = win ? '\u041f\u043e\u0431\u0435\u0434\u0430' : '\u041f\u043e\u0440\u0430\u0436\u0435\u043d\u0438\u0435';
+      const t = Math.floor(S.endTime / 60) + ':' + String(Math.floor(S.endTime % 60)).padStart(2, '0');
+      endEl.querySelector('.sub').textContent = S.endReason === 'time'
+        ? `\u0412\u0440\u0435\u043c\u044f \u0432\u044b\u0448\u043b\u043e · \u0431\u0430\u0437\u0430 ${win ? '\u0438\u0433\u0440\u043e\u043a\u0430' : '\u0432\u0440\u0430\u0433\u0430'} \u0446\u0435\u043b\u0435\u0435`
+        : (win ? '\u0411\u0430\u0437\u0430 \u0432\u0440\u0430\u0433\u0430 \u0440\u0430\u0437\u0440\u0443\u0448\u0435\u043d\u0430' : '\u0412\u0430\u0448\u0430 \u0431\u0430\u0437\u0430 \u0440\u0430\u0437\u0440\u0443\u0448\u0435\u043d\u0430') + ' · ' + t;
+      endEl.classList.toggle('lose', !win);
+      endEl.classList.add('on');
+    }
+  }
+}
+
+// ---------- rendering ----------
+function render() {
+  const d = view.dpr;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  shX = S.shake > 0 ? (Math.random() - 0.5) * S.shake * 9 * d : 0;
+  shY = S.shake > 0 ? (Math.random() - 0.5) * S.shake * 9 * d : 0;
+  const K = view.K, wx = view.ox * d + shX, wy = view.oy * d + shY;
+  const W = (a = 1) => ctx.setTransform(K * a, 0, 0, K * a, wx, wy);
+
+  // lane targeting highlight
+  const selSquad = drag ? drag.si : S.sel;
+  if (selSquad >= 0 && !S.over && !S.rule) {
+    W();
+    const hov = drag && drag.lane;
+    const t = performance.now() / 1000;
+    LANES.forEach((lx, li) => {
+      const on = hov === li;
+      rrect(ctx, lx - LANE_HALF + 3, BASE_T + 13, LANE_HALF * 2 - 6, BASE_B - BASE_T - 26, 14);
+      ctx.fillStyle = on ? 'rgba(214,232,255,0.55)' : 'rgba(255,253,248,0.45)'; ctx.fill();
+      ctx.setLineDash([6, 6]); ctx.lineDashOffset = -t * 20; ctx.lineWidth = on ? 2 : 1.2;
+      ctx.strokeStyle = on ? 'rgba(47,134,234,0.55)' : 'rgba(47,134,234,0.3)'; ctx.stroke(); ctx.setLineDash([]);
+      // chevrons climbing from the base
+      ctx.strokeStyle = 'rgba(47,134,234,0.35)'; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      for (let k = 0; k < 3; k++) {
+        const p = (t * 0.9 + k / 3) % 1, y = BASE_B - 30 - p * 90;
+        ctx.globalAlpha = Math.sin(p * Math.PI) * (on ? 1 : 0.6);
+        ctx.beginPath(); ctx.moveTo(lx - 10, y + 6); ctx.lineTo(lx, y - 3); ctx.lineTo(lx + 10, y + 6); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    });
+  }
+
+  drawBase(E); drawBase(P);
+
+  // deploy pulses at the bases
+  W();
+  for (const p of S.pulses) {
+    const k = p.t / 0.6, y = p.team === P ? BASE_B - 4 : BASE_T + 4;
+    ctx.globalAlpha = (1 - k) * 0.5;
+    ctx.fillStyle = BASECOL[p.team];
+    ctx.beginPath(); ctx.ellipse(LANES[p.lane], y, 20 + k * 40, 6 + k * 10, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  const us = S.units, bits = S.bits;
+  // pass 1: shadows (everything lies above every shadow)
+  W();
+  for (const b of bits) {
+    const a = Math.min(1, b.life / 0.6) * 0.16, oz = 0.25 + b.z;
+    ctx.globalAlpha = a; ctx.fillStyle = 'rgb(78,52,22)';
+    bitPath(b, 2.0 * oz, 2.8 * oz, 1); ctx.fill();
+  }
+  for (const u of us) {
+    const z = (u.type === SQ ? 1.15 : u.big ? 1.3 : 1) + (1 - easeOut(u.born)) * 2.6;
+    const sc = (u.born < 1 ? Math.max(0.05, backOut(u.born)) : 1) * (1 - 0.25 * u.squash);
+    ctx.globalAlpha = Math.min(1, 1.25 / (0.6 + 0.45 * z));
+    const sp = u.big ? spr.shadowBig : spr.shadow[u.type];
+    blit(sp, u.x + 2.0 * z, u.y + 2.9 * z, sc, u.type === TRI || u.type === SQ ? u.ang : 0, 1, 1);
+  }
+  ctx.globalAlpha = 1;
+  // dart trails: fading pencil strokes
+  W(); ctx.lineCap = 'round';
+  for (const u of us) {
+    const t = u.trail;
+    if (!t || t.length < 4) continue;
+    ctx.strokeStyle = COL[u.team][TRI];
+    for (let i = 2; i < t.length; i += 2) {
+      const k = i / t.length;
+      ctx.globalAlpha = k * 0.28; ctx.lineWidth = 0.6 + k * 2.4;
+      ctx.beginPath(); ctx.moveTo(t[i - 2], t[i - 1]); ctx.lineTo(i + 2 < t.length ? t[i] : u.x, i + 2 < t.length ? t[i + 1] : u.y); ctx.stroke();
+    }
+  }
+  ctx.globalAlpha = 1;
+  // pass 2: bodies
+  for (const u of us) {
+    const sc = (u.born < 1 ? Math.max(0.05, backOut(u.born)) : 1) * (1 - 0.25 * u.squash);
+    if (u.type === TRI) {
+      const i = triIndex(u.ang), st = 1 + 0.12 * (1 - u.squash);
+      blit(spr.tri[u.team][i], u.x, u.y, sc, u.ang - i / TRI_STEPS * Math.PI * 2, 1 / Math.sqrt(st), st);
+    } else if (u.big) blit(spr.big[u.team], u.x, u.y, sc, 0, 1, 1);
+    else blit(spr.body[u.team][u.type], u.x, u.y, sc, u.type === SQ ? u.ang : 0, 1, 1);
+    if (u.flash > 0.02) {
+      ctx.globalAlpha = u.flash * 0.85;
+      blit(u.big ? spr.whiteBig : spr.white[u.type], u.x, u.y, sc, u.ang, 1, 1);
+      ctx.globalAlpha = 1;
+    }
+  }
+  // crease on squares that will split
+  if (S.rules.split) {
+    W(); ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (const u of us) if (u.team === P && u.type === SQ) { const c = Math.cos(u.ang + 0.785) * 8, s = Math.sin(u.ang + 0.785) * 8; ctx.moveTo(u.x - c, u.y - s); ctx.lineTo(u.x + c, u.y + s); }
+    ctx.stroke();
+  }
+  // scraps
+  W();
+  for (const b of bits) {
+    const fade = Math.min(1, b.life / 0.6);
+    ctx.globalAlpha = fade;
+    ctx.fillStyle = b.color;
+    bitPath(b, 0, 0, (1 + b.z * 0.08) * (0.6 + 0.4 * fade)); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  // rings and heal marks
+  ctx.lineWidth = 2;
+  for (const r of S.rings) {
+    const k = r.t / 0.5;
+    ctx.globalAlpha = 1 - k; ctx.strokeStyle = r.col;
+    ctx.beginPath(); ctx.arc(r.x, r.y, r.r + k * 26, 0, Math.PI * 2); ctx.stroke();
+  }
+  ctx.lineWidth = 1.6; ctx.lineCap = 'round';
+  for (const p of S.pluses) {
+    const k = p.t / 0.8, y = p.y - k * 14;
+    ctx.globalAlpha = 1 - k; ctx.strokeStyle = '#ffffff';
+    ctx.beginPath(); ctx.moveTo(p.x - 2.5, y); ctx.lineTo(p.x + 2.5, y); ctx.moveTo(p.x, y - 2.5); ctx.lineTo(p.x, y + 2.5); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  ctx.setTransform(d, 0, 0, d, 0, 0);
+  drawTop();
+  drawPanel();
+  drawHint();
+  if (drag && drag.moved) drawGhost();
+  if (S.rule) drawRule();
+}
+
+function bitPath(b, ox, oy, sc) {
+  const c = Math.cos(b.ang) * sc, s = Math.sin(b.ang) * sc, v = b.v;
+  const x = b.x + ox, y = b.y + oy;
+  ctx.beginPath();
+  ctx.moveTo(x + v[0] * c - v[1] * s, y + v[0] * s + v[1] * c);
+  ctx.lineTo(x + v[2] * c - v[3] * s, y + v[2] * s + v[3] * c);
+  ctx.lineTo(x + v[4] * c - v[5] * s, y + v[4] * s + v[5] * c);
+  ctx.closePath();
+}
+
+function basePath(g, team) {
+  const x0 = 10, x1 = WW - 10, h = 42;
+  const y0 = team === E ? BASE_T - h : BASE_B, y1 = y0 + h;
+  const edge = team === E ? y1 : y0, dir = team === E ? 1 : -1;   // merlons point into the field
+  const yb = team === E ? y0 : y1, sg = team === E ? 1 : -1;      // back edge
+  g.beginPath();
+  g.moveTo(x0 + 8, yb); g.lineTo(x1 - 8, yb); g.quadraticCurveTo(x1, yb, x1, yb + sg * 8); g.lineTo(x1, edge);
+  const mw = 14, n = 9, gap = (x1 - x0 - mw * n) / (n - 1);
+  for (let i = n - 1; i >= 0; i--) {
+    const mx = x0 + i * (mw + gap);
+    g.lineTo(mx + mw, edge); g.lineTo(mx + mw, edge + dir * 7); g.lineTo(mx, edge + dir * 7); g.lineTo(mx, edge);
+  }
+  g.lineTo(x0, edge); g.lineTo(x0, yb + sg * 8); g.quadraticCurveTo(x0, yb, x0 + 8, yb);
+  g.closePath();
+  return { y0, y1 };
+}
+
+// base plate with its paper shadow, rendered once per layout
+function makeBaseSprite(team) {
+  const K = view.K, h = 42, wy = (team === E ? BASE_T - h : BASE_B) - 16, wx = -6, hh = h + 36, ww = WW + 12;
+  const mk = () => { const c = makeCanvas(ww * K, hh * K), g = c.getContext('2d'); g.setTransform(K, 0, 0, K, -wx * K, -wy * K); return [c, g]; };
+  const [c, g] = mk();
+  g.save();
+  g.shadowColor = SHADOW + '0.32)'; g.shadowBlur = 7 * K; g.shadowOffsetX = 2.5 * K; g.shadowOffsetY = 4 * K;
+  const { y0, y1 } = basePath(g, team); g.fillStyle = BASECOL[team]; g.fill();
+  g.restore();
+  g.save(); basePath(g, team); g.clip();
+  g.fillStyle = mix(BASECOL[team], '#ffffff', 0.55); g.fillRect(0, y0 - 10, WW, 60);
+  g.translate(1.1, 1.6); basePath(g, team);
+  const gr = g.createLinearGradient(0, y0, 0, y1);
+  gr.addColorStop(0, mix(BASECOL[team], '#ffffff', 0.08)); gr.addColorStop(1, mix(BASECOL[team], '#000000', 0.08));
+  g.fillStyle = gr; g.fill();
+  g.translate(-1.1, -1.6);
+  for (let i = 0; i < 160; i++) { g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)'; g.fillRect(rnd(10, WW - 10), rnd(y0, y1), rnd(1, 4), 0.35); }
+  g.restore();
+  const [w, gw] = mk(); basePath(gw, team); gw.fillStyle = '#fffaf0'; gw.fill();
+  const [ghost, gg] = mk(); basePath(gg, team); gg.fillStyle = 'rgba(150,115,70,0.08)'; gg.fill();
+  return { c, w, ghost, wx, wy, y0, y1 };
+}
+
+function drawBase(team) {
+  const K = view.K, d = view.dpr, b = baseSpr[team];
+  const sh = S.baseShake[team], off = sh > 0 ? Math.sin(performance.now() / 18) * sh * 2.5 : 0;
+  const tx = view.ox * d + shX + off * K, ty = view.oy * d + shY;
+  const lost = S.over && S.winner !== (team === P ? 'player' : 'enemy') && S.endReason === 'base';
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (lost) { ctx.drawImage(b.ghost, tx + b.wx * K, ty + b.wy * K); return; }   // a collapsed base leaves a faint print
+  ctx.drawImage(b.c, tx + b.wx * K, ty + b.wy * K);
+  if (S.baseFlash[team] > 0) { ctx.globalAlpha = S.baseFlash[team] * 0.5; ctx.drawImage(b.w, tx + b.wx * K, ty + b.wy * K); ctx.globalAlpha = 1; }
+  // health: thin bar inside the plate
+  ctx.setTransform(K, 0, 0, K, tx, ty);
+  const bw = 220, bx = (WW - bw) / 2, by = team === E ? b.y0 + 15 : b.y1 - 19, bh = 5;
+  rrect(ctx, bx, by, bw, bh, 2.5); ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.fill();
+  const g = clamp(S.ghost[team] / BASE_HP, 0, 1), f = clamp(S.hp[team] / BASE_HP, 0, 1);
+  if (g > f) { rrect(ctx, bx, by, Math.max(bh, bw * g), bh, 2.5); ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.fill(); }
+  if (f > 0) { rrect(ctx, bx, by, Math.max(bh, bw * f), bh, 2.5); ctx.fillStyle = '#fffdf6'; ctx.fill(); }
+}
+
+// soft shadow of a rounded rect (css px), rendered once
+function shadowRR(w, h, r, blur) {
+  const d = view.dpr, pad = blur * 2.5, c = makeCanvas((w + pad * 2) * d, (h + pad * 2) * d), g = c.getContext('2d');
+  const OFF = 5000;
+  g.setTransform(d, 0, 0, d, -OFF * d, 0);
+  g.shadowColor = SHADOW + '1)'; g.shadowBlur = blur * d; g.shadowOffsetX = OFF * d;
+  rrect(g, pad, pad, w, h, r); g.fillStyle = '#000'; g.fill();
+  return { c, pad, w, h };
+}
+function drawShadowRR(sp, x, y, alpha, grow = 1) {
+  const d = view.dpr;
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(sp.c, 0, 0, sp.c.width, sp.c.height,
+    (x - sp.pad - (grow - 1) * sp.w / 2) * d, (y - sp.pad - (grow - 1) * sp.h / 2) * d,
+    (sp.w * grow + sp.pad * 2) * d, (sp.h * grow + sp.pad * 2) * d);
+  ctx.globalAlpha = 1;
+}
+
+function drawTop() {
+  const sa = view.sa, W = view.W;
+  const y = sa.t + 22;
+  // clock
+  const rem = Math.max(0, TIME_LIMIT - S.time);
+  const txt = Math.floor(rem / 60) + ':' + String(Math.floor(rem % 60)).padStart(2, '0');
+  ctx.font = '600 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = rem < 20 && !S.over ? '#d2463b' : INK2;
+  ctx.fillText(txt, W - sa.r - 16, y);
+  // countdown to the next rule: a small paper pie
+  if (!S.over && S.time < TIME_LIMIT - 5) {
+    const k = S.rule ? 1 : 1 - (S.nextRule - S.time) / RULE_EVERY;
+    const cx = W - sa.r - 16 - ctx.measureText(txt).width - 16;
+    ctx.fillStyle = 'rgba(120,90,50,0.13)'; ctx.beginPath(); ctx.arc(cx, y, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#e2a63b'; ctx.beginPath(); ctx.moveTo(cx, y); ctx.arc(cx, y, 7, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2); ctx.closePath(); ctx.fill();
+  }
+  // picked rules as small dots
+  const n = S.taken.length;
+  for (let i = 0; i < n; i++) {
+    ctx.fillStyle = '#e2a63b';
+    ctx.beginPath(); ctx.arc(W / 2 - (n - 1) * 7 + i * 14, y, 3.5, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+// squad icon (used on cards and when dragging)
+function squadIcon(si, cx, cy, ppu, alpha) {
+  const q = SQUADS[si];
+  if (q.type === DOT) {
+    const pts = [[0, 0], [-9, -3], [9, -3], [-4.5, -10], [4.5, -10], [-4.5, 5], [4.5, 5], [-13, 5], [13, 5], [0, -16]];
+    for (const [x, y] of pts) shapeUI(DOT, P, cx + x * ppu, cy + (y + 4) * ppu, ppu, 0, false, alpha);
+  } else if (q.type === TRI) {
+    for (const [x, y] of [[0, -9], [-12, 4], [12, 4], [0, 15]]) shapeUI(TRI, P, cx + x * ppu * 0.95, cy + (y - 2) * ppu * 0.95, ppu * 0.95, 0, false, alpha);
+  } else if (q.type === CI) {
+    for (const [x, y] of [[-10, -6], [10, -6], [0, 9]]) shapeUI(CI, P, cx + x * ppu, cy + y * ppu, ppu, 0, false, alpha);
+  } else {
+    for (const x of [-12.5, 12.5]) shapeUI(SQ, P, cx + x * ppu, cy, ppu, 0, false, alpha);
+  }
+}
+
+function drawPanel() {
+  const m = ui.mana;
+  // mana pips
+  const gap = 4, pw = (m.w - gap * (MANA_MAX - 1)) / MANA_MAX;
+  for (let i = 0; i < MANA_MAX; i++) {
+    const x = m.x + i * (pw + gap), f = clamp(S.mana - i, 0, 1);
+    rrect(ctx, x, m.y, pw, m.h, 4); ctx.fillStyle = 'rgba(120,90,50,0.12)'; ctx.fill();
+    if (f > 0) {
+      ctx.save(); rrect(ctx, x, m.y, pw, m.h, 4); ctx.clip();
+      ctx.fillStyle = f >= 1 ? '#2f86ea' : 'rgba(47,134,234,0.45)';
+      ctx.fillRect(x, m.y, pw * f, m.h);
+      if (f >= 1) { ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.fillRect(x, m.y, pw, 1.5); }
+      ctx.restore();
+    }
+  }
+  const lock = !!S.rule || S.over;
+  ui.cards.forEach((c, i) => {
+    const q = SQUADS[i], can = S.mana >= q.cost && !lock;
+    const lift = c.lift * 7 + (can ? 2 : 0) - c.press * 3;
+    const sx = c.shake > 0 ? Math.sin(c.shake * 40) * c.shake * 5 : 0;
+    const x = c.x + sx, y = c.y - lift;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    drawShadowRR(cardShadow, x + 1, y + (can ? 3 + lift * 0.6 : 1), can ? 0.26 + c.lift * 0.06 : 0.12, 1 + c.lift * 0.02);
+    ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+    rrect(ctx, x, y, c.w, c.h, 14);
+    ctx.fillStyle = can ? '#fcf8f0' : '#f4eee2'; ctx.fill();
+    if (S.sel === i) { rrect(ctx, x + 1, y + 1, c.w - 2, c.h - 2, 13); ctx.lineWidth = 2; ctx.strokeStyle = '#2f86ea'; ctx.stroke(); }
+    // progress toward affordability
+    if (!can && !lock) {
+      const k = clamp(S.mana / q.cost, 0, 1);
+      ctx.save(); rrect(ctx, x, y, c.w, c.h, 14); ctx.clip();
+      ctx.fillStyle = 'rgba(47,134,234,0.055)'; ctx.fillRect(x, y + c.h * (1 - k), c.w, c.h * k);
+      ctx.restore();
+    }
+    squadIcon(i, x + c.w / 2, y + c.h / 2 + 4, Math.min(1.25, c.w / 52), can ? 1 : 0.38);
+    // price badge
+    const bx = x + 15, by = y + 15;
+    ctx.fillStyle = can ? '#2f86ea' : '#b9ab95';
+    ctx.beginPath(); ctx.arc(bx, by, 10, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.beginPath(); ctx.arc(bx, by, 10, Math.PI * 1.05, Math.PI * 1.75); ctx.arc(bx, by, 8.5, Math.PI * 1.75, Math.PI * 1.05, true); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = '700 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(q.cost), bx, by + 0.5);
+  });
+}
+
+function drawHint() {
+  if (S.hintA <= 0.01 || S.rule) return;
+  const [, y] = toScreen(0, BASE_B - 34);
+  ctx.globalAlpha = S.hintA;
+  ctx.font = '500 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const t = '\u0412\u044b\u0431\u0435\u0440\u0438 \u043e\u0442\u0440\u044f\u0434 \u0432\u043d\u0438\u0437\u0443 \u0438 \u043a\u043e\u0441\u043d\u0438\u0441\u044c \u0434\u043e\u0440\u043e\u0436\u043a\u0438';
+  const w = ctx.measureText(t).width + 28;
+  rrect(ctx, view.W / 2 - w / 2, y - 16, w, 32, 16); ctx.fillStyle = 'rgba(252,248,240,0.92)'; ctx.fill();
+  ctx.fillStyle = INK; ctx.fillText(t, view.W / 2, y + 0.5);
+  ctx.globalAlpha = 1;
+}
+
+function drawGhost() {
+  const g = drag;
+  ctx.globalAlpha = 0.95;
+  squadIcon(g.si, g.x, g.y - 30, 1.4, 0.95);
+  ctx.globalAlpha = 1;
+}
+
+// rule picker: the battle freezes, two paper cards drop in
+function ruleCards() {
+  const W = view.W, H = view.H, gap = 14;
+  const cw = Math.min(170, (W - 48 - gap) / 2), ch = Math.min(230, cw * 1.36);
+  const x0 = W / 2 - cw - gap / 2, y = H * 0.44 - ch / 2;
+  return [{ x: x0, y, w: cw, h: ch }, { x: x0 + cw + gap, y, w: cw, h: ch }];
+}
+function drawRule() {
+  const r = S.rule, d = view.dpr;
+  const show = r.phase === 'freeze' ? Math.min(1, r.t / 0.4) * 0.5 : r.phase === 'pick' ? 0.5 + Math.min(1, r.t / 0.3) * 0.5 : 1 - Math.min(1, r.t / 0.45);
+  ctx.setTransform(d, 0, 0, d, 0, 0);
+  ctx.fillStyle = `rgba(241,233,218,${0.6 * show})`; ctx.fillRect(0, 0, view.W, view.H);
+  if (r.phase === 'freeze') return;
+  const cards = ruleCards();
+  ctx.font = '600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.globalAlpha = r.phase === 'pick' ? Math.min(1, r.t / 0.3) : 1 - Math.min(1, r.t / 0.25);
+  ctx.fillStyle = INK2; ctx.fillText('\u041d\u041e\u0412\u041e\u0415 \u041f\u0420\u0410\u0412\u0418\u041b\u041e', view.W / 2, cards[0].y - 22);
+  ctx.globalAlpha = 1;
+  cards.forEach((c, i) => {
+    let k, alpha = 1, rot, dy;
+    if (r.phase === 'pick') { k = easeOut(clamp((r.t - i * 0.08) / 0.38, 0, 1)); dy = (1 - k) * -60; rot = (1 - k) * (i ? 0.25 : -0.25); alpha = Math.min(1, k * 2); }
+    else {
+      const t = clamp(r.t / 0.4, 0, 1);
+      if (i === r.chosen) { dy = -t * 30; rot = 0; alpha = 1 - t; }
+      else { dy = t * 80; rot = (i ? 0.3 : -0.3) * t; alpha = 1 - t; }
+      k = 1;
+    }
+    const lift = (1 - k) * 10 + 4;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.translate((c.x + c.w / 2) * d, (c.y + c.h / 2 + dy) * d); ctx.rotate(rot); ctx.scale(d, d);
+    if (!ruleShadow || ruleShadow.w !== c.w || ruleShadow.h !== c.h) ruleShadow = shadowRR(c.w, c.h, 18, 10);
+    const rs = ruleShadow, ga = ctx.globalAlpha;
+    ctx.globalAlpha = ga * 0.3;
+    ctx.drawImage(rs.c, -c.w / 2 - rs.pad + lift * 0.5, -c.h / 2 - rs.pad + lift, c.w + rs.pad * 2, c.h + rs.pad * 2);
+    ctx.globalAlpha = ga;
+    rrect(ctx, -c.w / 2, -c.h / 2, c.w, c.h, 18); ctx.fillStyle = '#fdfaf3'; ctx.fill();
+    // subtle inner rim
+    ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(140,105,60,0.12)'; rrect(ctx, -c.w / 2 + 0.5, -c.h / 2 + 0.5, c.w - 1, c.h - 1, 18); ctx.stroke();
+    ctx.restore();
+    // icon and words (drawn in screen space; follow the card position)
+    const cx = c.x + c.w / 2, cy = c.y + c.h / 2 + dy;
+    ctx.save();
+    ctx.translate(cx, cy); ctx.rotate(rot); ctx.translate(-cx, -cy);
+    ctx.globalAlpha = alpha;
+    const ppu = c.w / 118;
+    // icon area: soft paper well
+    rrect(ctx, c.x + 12, cy - c.h / 2 + 12, c.w - 24, c.h * 0.5, 12);
+    ctx.fillStyle = 'rgba(150,115,70,0.06)'; ctx.fill();
+    ctx.restore();
+    // icons use their own transforms; draw without rotation once settled
+    ctx.globalAlpha = alpha;
+    ruleIcon(r.opts[i], cx, cy - c.h / 2 + 12 + c.h * 0.25, ppu, rot, cx, cy);
+    ctx.setTransform(d, 0, 0, d, 0, 0);
+    ctx.save();
+    ctx.translate(cx, cy); ctx.rotate(rot); ctx.translate(-cx, -cy);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = INK; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const fs = Math.max(14, Math.min(17, c.w / 9.5));
+    ctx.font = `700 ${fs}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+    const lines = wrap(RULES[r.opts[i]], c.w - 26);
+    const ty = cy + c.h * 0.24 - (lines.length - 1) * fs * 0.62;
+    lines.forEach((ln, li) => ctx.fillText(ln, cx, ty + li * fs * 1.24));
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  });
+}
+function wrap(text, maxW) {
+  const words = text.split(' '), lines = [];
+  let cur = '';
+  for (const w of words) {
+    const t = cur ? cur + ' ' + w : w;
+    if (ctx.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t;
+  }
+  if (cur) lines.push(cur);
+  // keep a dash with the following word
+  for (let i = 0; i < lines.length - 1; i++) if (lines[i].endsWith(' —')) { lines[i] = lines[i].slice(0, -2); lines[i + 1] = '— ' + lines[i + 1]; }
+  return lines;
+}
+
+// illustration of a rule made of the game's own shapes
+function ruleIcon(id, cx, cy, u, rot, pcx, pcy) {
+  const d = view.dpr;
+  // rotate points around the card centre so icons follow the card while it falls
+  const cr = Math.cos(rot), sr = Math.sin(rot);
+  const at = (x, y) => { const X = cx + x * u - pcx, Y = cy + y * u - pcy; return [pcx + X * cr - Y * sr, pcy + X * sr + Y * cr]; };
+  const sh = (type, team, x, y, ang = 0, big = false, scale = 1) => { const [X, Y] = at(x, y); shapeUI(type, team, X, Y, u * scale, ang + rot, big, ctx.globalAlpha); };
+  const arrow = (x1, y1, x2, y2) => {
+    ctx.setTransform(d, 0, 0, d, 0, 0);
+    const [a, b] = at(x1, y1), [c, e] = at(x2, y2);
+    const ang = Math.atan2(e - b, c - a);
+    ctx.strokeStyle = 'rgba(120,92,58,0.55)'; ctx.lineWidth = 1.8; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, e);
+    ctx.moveTo(c - Math.cos(ang - 0.5) * 6, e - Math.sin(ang - 0.5) * 6); ctx.lineTo(c, e); ctx.lineTo(c - Math.cos(ang + 0.5) * 6, e - Math.sin(ang + 0.5) * 6);
+    ctx.stroke();
+  };
+  const dotted = pts => {
+    ctx.setTransform(d, 0, 0, d, 0, 0);
+    ctx.setLineDash([2, 4]); ctx.strokeStyle = 'rgba(120,92,58,0.5)'; ctx.lineWidth = 1.6; ctx.lineCap = 'round';
+    ctx.beginPath(); pts.forEach(([x, y], i) => { const [X, Y] = at(x, y); i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); }); ctx.stroke(); ctx.setLineDash([]);
+  };
+  const scrap = (x, y, s, ang, col) => {
+    ctx.setTransform(d, 0, 0, d, 0, 0);
+    const [X, Y] = at(x, y); ctx.fillStyle = col;
+    ctx.beginPath(); for (let k = 0; k < 3; k++) { const a = ang + rot + k * 2.1; const px = X + Math.cos(a) * s * u, py = Y + Math.sin(a) * s * u; k ? ctx.lineTo(px, py) : ctx.moveTo(px, py); } ctx.closePath(); ctx.fill();
+  };
+  switch (id) {
+    case 'split':
+      sh(SQ, P, -26, 0, 0.12, false, 1.3); arrow(-11, 0, 4, 0);
+      sh(TRI, P, 20, -9, 0.5, false, 1.15); sh(TRI, P, 22, 10, 0.9, false, 1.15); break;
+    case 'merge':
+      sh(CI, P, -30, -7); sh(CI, P, -21, 8); sh(CI, P, -39, 8); arrow(-9, 0, 4, 0); sh(CI, P, 23, 0, 0, true); break;
+    case 'ricochet':
+      dotted([[-30, 14], [-6, -10], [12, 10], [30, -8]]);
+      sh(DOT, E, -6, -12, 0, false, 1.4); sh(DOT, E, 12, 12, 0, false, 1.4); sh(CI, E, 30, -9, 0, false, 0.8);
+      sh(TRI, P, -30, 14, Math.atan2(-24, 24) + Math.PI / 2, false, 1.2); break;
+    case 'swarm2': {
+      const a = [[-36, -4], [-25, -4], [-30.5, 5], [-30.5, -13]];
+      a.forEach(([x, y]) => sh(DOT, P, x, y, 0, false, 1)); arrow(-15, -4, -1, -4);
+      for (let i = 0; i < 8; i++) sh(DOT, P, 12 + (i % 3) * 11 + (Math.floor(i / 3) % 2) * 5.5, -14 + Math.floor(i / 3) * 10, 0, false, 1);
+      break;
+    }
+    case 'shrapnel':
+      sh(SQ, E, -26, 0, 0.3, false, 1.1);
+      scrap(-10, -6, 3.2, 0.2, COL[E][SQ]); scrap(-4, 5, 3, 1.4, COL[E][SQ]); scrap(4, -2, 2.6, 2.4, COL[E][SQ]);
+      sh(DOT, E, 18, -10, 0, false, 1.4); sh(CI, E, 26, 9, 0, false, 0.9);
+      scrap(14, -3, 2, 0.7, '#fffaf0'); break;
+    case 'convert':
+      sh(CI, E, -22, 0, 0, false, 1.25); arrow(-6, 0, 8, 0); sh(DOT, P, 24, 0, 0, false, 1.8); break;
+    case 'push':
+      sh(SQ, P, -20, 0, 0, false, 1.3);
+      dotted([[-2, -8], [8, -8]]); dotted([[0, 4], [10, 4]]);
+      sh(DOT, E, 20, -9, 0, false, 1.4); sh(DOT, E, 26, 4, 0, false, 1.4); sh(CI, E, 34, -4, 0, false, 0.8); break;
+    case 'tridots':
+      sh(TRI, P, -24, 0, 0, false, 1.3); arrow(-10, 0, 4, 0);
+      sh(DOT, P, 18, -7, 0, false, 1.3); sh(DOT, P, 28, -7, 0, false, 1.3); sh(DOT, P, 23, 3, 0, false, 1.3); break;
+  }
+  ctx.setTransform(d, 0, 0, d, 0, 0);
+}
+
+// ---------- input ----------
+let drag = null;
+function inRect(x, y, r, pad = 0) { return x >= r.x - pad && x <= r.x + r.w + pad && y >= r.y - pad - 10 && y <= r.y + r.h + pad; }
+function laneAt(sx, sy) {
+  const [wx, wy] = toWorld(sx, sy);
+  if (wy < BASE_T - 30 || wy > BASE_B + 30 || wx < 0 || wx > WW) return null;
+  return wx < WW / 2 ? 0 : 1;
+}
+function tryDeploy(si, lane) {
+  if (deploy(P, si, lane)) return true;
+  ui.cards[si].shake = 1;
+  return false;
+}
+cv.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  const x = e.clientX, y = e.clientY;
+  if (S.over) return;
+  if (S.rule) {
+    if (S.rule.phase === 'pick') ruleCards().forEach((c, i) => { if (inRect(x, y, c, 6)) pickRule(i); });
+    return;
+  }
+  const ci = ui.cards.findIndex(c => inRect(x, y, c, 4));
+  if (ci >= 0) { drag = { si: ci, x, y, sx: x, sy: y, moved: false, lane: null, id: e.pointerId }; ui.cards[ci].press = 1; cv.setPointerCapture(e.pointerId); return; }
+  const lane = laneAt(x, y);
+  if (lane !== null && S.sel >= 0) tryDeploy(S.sel, lane);
+});
+cv.addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  drag.x = e.clientX; drag.y = e.clientY;
+  if (Math.hypot(drag.x - drag.sx, drag.y - drag.sy) > 10) drag.moved = true;
+  drag.lane = drag.y < ui.panelTop - 4 ? laneAt(drag.x, drag.y) : null;
+});
+const endDrag = e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  const g = drag; drag = null;
+  if (S.over || S.rule) return;
+  if (g.moved) { if (g.lane !== null) { tryDeploy(g.si, g.lane); S.sel = g.si; } }
+  else S.sel = S.sel === g.si ? -1 : g.si;
+};
+cv.addEventListener('pointerup', endDrag);
+cv.addEventListener('pointercancel', e => { if (drag && e.pointerId === drag.id) drag = null; });
+document.getElementById('again').addEventListener('click', () => reset());
+document.addEventListener('gesturestart', e => e.preventDefault());
+document.addEventListener('dblclick', e => e.preventDefault());
+window.addEventListener('resize', layout);
+
+// hooks for automated checks
+S.api = { deploy: (si, lane) => deploy(P, si, lane), deployE: (si, lane) => { ai.mana += SQUADS[si].cost; return deploy(E, si, lane); }, aiOff: false, pick: i => pickRule(i), squads: SQUADS, lanes: LANES };
+
+reset();
+layout();
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

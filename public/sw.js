@@ -1,6 +1,6 @@
 // The offline cache of the game; the logic is in kit/sw-core.js. tools/release.mjs writes VERSION and ASSETS: run it
 // for every release (`node tools/release.mjs X.Y.Z`) and after adding or removing a file (`--assets`).
-const VERSION = '0.8.1';
+const VERSION = '0.8.2';
 const ASSETS = [
   './',
   'ai.js',
@@ -161,6 +161,10 @@ const ASSETS = [
   'march.js',
   'run.js',
   'sim.js',
+  'sketch/flows/index.html',
+  'sketch/index.html',
+  'sketch/merge/index.html',
+  'sketch/swarm/index.html',
   'vendor/jsm/loaders/GLTFLoader.js',
   'vendor/jsm/utils/BufferGeometryUtils.js',
   'vendor/jsm/utils/SkeletonUtils.js',

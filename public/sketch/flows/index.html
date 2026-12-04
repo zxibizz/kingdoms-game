@@ -1,0 +1,780 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#04060d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>&#x41f;&#x43e;&#x442;&#x43e;&#x43a;&#x438; — &#x44d;&#x441;&#x43a;&#x438;&#x437;</title>
+<style>
+  html, body {
+    margin: 0; height: 100%; overflow: hidden; background: #04060d; color: #fff;
+    overscroll-behavior: none; -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, system-ui, sans-serif;
+  }
+  canvas { position: fixed; left: 0; top: 0; display: block; touch-action: none; }
+  #back {
+    position: fixed; z-index: 3;
+    left: calc(env(safe-area-inset-left) + 10px); top: calc(env(safe-area-inset-top) + 8px);
+    padding: 6px 6px; font-size: 13px; letter-spacing: .2px; line-height: 16px;
+    color: rgba(190, 205, 240, .48); text-decoration: none; touch-action: manipulation;
+  }
+  #hint {
+    position: fixed; z-index: 2; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 14px);
+    text-align: center; font-size: 15px; font-weight: 500; letter-spacing: .2px;
+    color: rgba(200, 225, 255, .78); pointer-events: none; transition: opacity .6s;
+    text-shadow: 0 0 12px rgba(90, 184, 255, .55);
+  }
+  #hint.off { opacity: 0; }
+  #end {
+    position: fixed; inset: 0; z-index: 4; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 0;
+    opacity: 0; pointer-events: none; transition: opacity .7s ease;
+    background: radial-gradient(ellipse 85% 30% at 50% 50%, rgba(3, 5, 12, .88), rgba(3, 5, 12, .5) 60%, rgba(3, 5, 12, 0));
+  }
+  #end.on { opacity: 1; pointer-events: auto; }
+  #end .title {
+    font-size: 46px; font-weight: 700; letter-spacing: .5px; line-height: 1;
+    color: #eaf5ff; text-shadow: 0 0 18px var(--glow), 0 0 42px var(--glow);
+    transform: scale(.92); transition: transform .9s cubic-bezier(.2, 1.4, .4, 1);
+  }
+  #end.on .title { transform: scale(1); }
+  #end .sub {
+    margin-top: 14px; font-size: 15px; font-weight: 500; letter-spacing: .3px;
+    color: rgba(210, 222, 245, .62); font-variant-numeric: tabular-nums;
+  }
+  #again {
+    margin-top: 40px; padding: 14px 38px; border-radius: 999px; cursor: pointer;
+    font: 600 17px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, system-ui, sans-serif;
+    letter-spacing: .4px; color: #fff; background: rgba(10, 18, 36, .55);
+    border: 1.5px solid var(--glow); touch-action: manipulation;
+    box-shadow: 0 0 18px var(--glow), inset 0 0 14px var(--glowSoft);
+    -webkit-appearance: none; appearance: none;
+  }
+  #again:active { transform: scale(.96); }
+</style>
+</head>
+<body>
+<a id="back" href="../index.html">← &#x44d;&#x441;&#x43a;&#x438;&#x437;&#x44b;</a>
+<div id="hint">&#x41f;&#x440;&#x43e;&#x432;&#x435;&#x434;&#x438; &#x43e;&#x442; &#x441;&#x438;&#x43d;&#x435;&#x433;&#x43e; &#x443;&#x437;&#x43b;&#x430; &#x43a; &#x434;&#x440;&#x443;&#x433;&#x43e;&#x43c;&#x443;</div>
+<div id="end"><div class="title">&#x41f;&#x43e;&#x431;&#x435;&#x434;&#x430;</div><div class="sub"></div><button id="again" type="button">&#x415;&#x449;&#x451; &#x440;&#x430;&#x437;</button></div>
+<script>
+(() => {
+  'use strict';
+
+  // ---------- constants ----------
+  const VW = 390, VH = 740;                 // virtual field, all game logic lives here
+  const qs = new URLSearchParams(location.search);
+  const SPEED = Math.max(0.1, Math.min(60, parseFloat(qs.get('speed')) || 1));
+  const DT = 1 / 60;
+  const FONT = '-apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, system-ui, sans-serif';
+  const P = 1, E = 2;                        // owners: 0 neutral, 1 player, 2 enemy
+  const RGB = { 0: [190, 200, 220], 1: [80, 178, 255], 2: [255, 88, 96] };
+  const css = (o, a) => `rgba(${RGB[o][0]},${RGB[o][1]},${RGB[o][2]},${a})`;
+  const SIZE = { S: { r: 18, cap: 35, lvl: 2 }, M: { r: 23, cap: 55, lvl: 3 }, L: { r: 30, cap: 90, lvl: 4 } };
+  const PROD = 0.62;                         // dots per second per production level
+  const DOT_SPEED = 86;                      // virtual px per second
+  const KILL_D2 = 8 * 8;                     // opposing dots closer than this cancel out
+  const AUTO = qs.has('auto');                     // checks: the computer plays both sides
+  const AI_THINK = parseFloat(qs.get('ai')) || 2.4;   // seconds between the computer's decisions
+
+  // player half of the map; the enemy half is its point reflection
+  const HALF = [
+    { x: 195, y: 668, s: 'L', home: true },
+    { x: 196, y: 548, s: 'S', g: 6 },
+    { x: 108, y: 478, s: 'M', g: 18 },
+    { x: 284, y: 470, s: 'S', g: 10 },
+    { x: 56, y: 604, s: 'S', g: 9 },
+    { x: 334, y: 592, s: 'L', g: 34 },
+  ];
+  const MID = [
+    { x: 60, y: 370, s: 'M', g: 13, kind: 'fort' },    // square: defenders count double
+    { x: 195, y: 370, s: 'M', g: 25, kind: 'star' },  // star: +1 production to all its owner's nodes
+    { x: 330, y: 370, s: 'M', g: 20, kind: 'fast' },  // triangle: its dots fly twice as fast
+  ];
+
+  // ---------- sprites (pre-rendered glow, drawn additively) ----------
+  function sprite(rgb, core) {
+    const S = 64, c = document.createElement('canvas'); c.width = c.height = S;
+    const g = c.getContext('2d'), gr = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+    const [r, gg, b] = rgb;
+    if (core) {
+      gr.addColorStop(0, 'rgba(255,255,255,1)');
+      gr.addColorStop(0.16, `rgba(${Math.min(255, r + 90)},${Math.min(255, gg + 60)},${Math.min(255, b + 40)},0.95)`);
+      gr.addColorStop(0.42, `rgba(${r},${gg},${b},0.32)`);
+      gr.addColorStop(1, `rgba(${r},${gg},${b},0)`);
+    } else {
+      gr.addColorStop(0, `rgba(${r},${gg},${b},0.5)`);
+      gr.addColorStop(0.35, `rgba(${r},${gg},${b},0.17)`);
+      gr.addColorStop(1, `rgba(${r},${gg},${b},0)`);
+    }
+    g.fillStyle = gr; g.fillRect(0, 0, S, S);
+    return c;
+  }
+  const HALO = { 0: sprite(RGB[0]), 1: sprite(RGB[1]), 2: sprite(RGB[2]) };
+  const CORE = { 0: sprite(RGB[0], true), 1: sprite(RGB[1], true), 2: sprite(RGB[2], true), w: sprite([255, 240, 230], true) };
+
+  // ---------- screen ----------
+  let cv, ctx, bg, W = 0, H = 0, dpr = 1, sc = 1, ox = 0, oy = 0, ins = { t: 0, r: 0, b: 0, l: 0 };
+  function insets() {
+    const d = document.createElement('div');
+    d.style.cssText = 'position:fixed;visibility:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+    document.body.append(d);
+    const st = getComputedStyle(d), v = (k) => parseFloat(st[k]) || 0;
+    const r = { t: v('paddingTop'), r: v('paddingRight'), b: v('paddingBottom'), l: v('paddingLeft') };
+    d.remove();
+    return r;
+  }
+  function layout() {
+    W = innerWidth; H = innerHeight; dpr = Math.min(2, window.devicePixelRatio || 1); ins = insets();
+    // the canvas is made anew on every size (a reused one may come out blurry on iOS)
+    if (cv) cv.remove();
+    cv = document.createElement('canvas');
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    document.body.prepend(cv);
+    ctx = cv.getContext('2d');
+    bindInput(cv);
+    const top = ins.t + 40, bot = ins.b + 40;
+    const aw = W - ins.l - ins.r - 8, ah = H - top - bot;
+    sc = Math.max(0.3, Math.min(aw / VW, ah / VH, 1.5));
+    ox = ins.l + 4 + (aw - VW * sc) / 2; oy = top + (ah - VH * sc) / 2;
+    drawBg();
+  }
+  function drawBg() {
+    bg = document.createElement('canvas'); bg.width = cv.width; bg.height = cv.height;
+    const g = bg.getContext('2d'); g.scale(dpr, dpr);
+    const gr = g.createLinearGradient(0, 0, 0, H);
+    gr.addColorStop(0, '#070916'); gr.addColorStop(0.5, '#04060d'); gr.addColorStop(1, '#060a17');
+    g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    // faint grid aligned with the field
+    const step = 26 * sc;
+    const x0 = ox + VW * sc / 2, y0 = oy + VH * sc / 2;
+    g.lineWidth = 1 / dpr;
+    g.strokeStyle = 'rgba(110,140,255,0.055)';
+    g.beginPath();
+    for (let x = x0 - Math.ceil(x0 / step) * step; x < W; x += step) { g.moveTo(x, 0); g.lineTo(x, H); }
+    for (let y = y0 - Math.ceil(y0 / step) * step; y < H; y += step) { g.moveTo(0, y); g.lineTo(W, y); }
+    g.stroke();
+    g.fillStyle = 'rgba(150,175,255,0.13)';
+    for (let x = x0 - Math.ceil(x0 / step / 2) * step * 2; x < W; x += step * 2)
+      for (let y = y0 - Math.ceil(y0 / step / 2) * step * 2; y < H; y += step * 2) g.fillRect(x - 1, y - 1, 2, 2);
+    // the center line, barely there
+    g.strokeStyle = 'rgba(160,180,255,0.07)'; g.setLineDash([3, 7]);
+    g.beginPath(); g.moveTo(ox, y0); g.lineTo(ox + VW * sc, y0); g.stroke(); g.setLineDash([]);
+    const vg = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.78);
+    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.6)');
+    g.fillStyle = vg; g.fillRect(0, 0, W, H);
+  }
+
+  // ---------- state ----------
+  let s, ais;
+  function mkNode(d, owner, id) {
+    const sz = SIZE[d.s];
+    const kind = d.kind || 'circle';
+    const n = {
+      id, x: d.x, y: d.y, size: d.s, r: sz.r, cap: sz.cap, lvl: sz.lvl, kind, home: !!d.home,
+      owner, g: d.home ? 22 : d.g, acc: 0, q: null,
+      sc: 0, sv: 0, flash: 0, capT: -9, capFrom: owner, capAng: 0, phase: Math.random() * 6.28,
+    };
+    // outer radius of the drawn shape and the touch radius
+    n.br = kind === 'star' ? n.r * 1.42 : kind === 'fast' ? n.r * 1.5 : kind === 'fort' ? n.r * 1.18 : n.r;
+    n.hr = Math.max(n.br + 12, 34);
+    n.ar = kind === 'circle' ? n.r * 0.85 : n.r * 0.95;   // arrival radius
+    return n;
+  }
+  function reset() {
+    s = {
+      t: 0, over: false, winner: null, endT: 0, showAt: 0, shown: false,
+      nodes: [], dots: [], nd: 0, parts: [], np: 0, waves: [], beams: [],
+      shake: 0, power: 0.5, starId: 0, acted: false, caps: { 1: 0, 2: 0 },
+    };
+    HALF.forEach((d) => s.nodes.push(mkNode(d, d.home ? P : 0, s.nodes.length)));
+    HALF.forEach((d) => s.nodes.push(mkNode({ ...d, x: VW - d.x, y: VH - d.y }, d.home ? E : 0, s.nodes.length)));
+    MID.forEach((d) => s.nodes.push(mkNode(d, 0, s.nodes.length)));
+    s.starId = s.nodes.findIndex((n) => n.kind === 'star');
+    ais = { [E]: { next: 3, strikeAt: 34 + Math.random() * 10 } };
+    if (AUTO) ais[P] = { next: 3, strikeAt: 34 + Math.random() * 10 };
+    window.__s = s;
+    hint.classList.remove('off');
+    endEl.classList.remove('on');
+  }
+
+  // ---------- actions ----------
+  // queue a stream of n dots from node a to node b
+  function send(a, b, n) {
+    if (!a || !b || a === b || a.owner === 0) return;
+    n = Math.min(Math.floor(a.g), Math.floor(n));
+    if (n < 1) return;
+    // big sends leave faster, in up to three parallel lanes, so beads stay apart
+    const rate = Math.max(12, Math.min(40, n / 1.4)), lanes = Math.min(3, Math.ceil(rate / 13.5));
+    a.q = { to: b.id, left: n, rate, lanes, k: 0, t: 0, o: a.owner };
+    a.sv -= 2.2;
+  }
+  const half = (a) => Math.max(1, Math.floor(a.g / 2));
+
+  function launch(a, b, lane) {
+    let d = s.dots[s.nd];
+    if (!d) { d = {}; s.dots.push(d); }
+    s.nd++;
+    let dx = b.x - a.x, dy = b.y - a.y; const L = Math.hypot(dx, dy) || 1; dx /= L; dy /= L;
+    const j = lane * 6 + (Math.random() - 0.5) * 2;
+    d.x = a.x + dx * a.r * 0.9 - dy * j; d.y = a.y + dy * a.r * 0.9 + dx * j;
+    let vx = b.x - dy * j * 0.5 - d.x, vy = b.y + dx * j * 0.5 - d.y; const M = Math.hypot(vx, vy) || 1;
+    const sp = DOT_SPEED * (a.kind === 'fast' ? 2 : 1) * (0.97 + Math.random() * 0.06);
+    d.vx = vx / M * sp; d.vy = vy / M * sp;
+    d.o = a.owner; d.t = b.id; d.age = 0; d.dead = false; d.fast = a.kind === 'fast';
+  }
+
+  function arrive(d, t) {
+    if (t.owner === d.o) { t.g += 1; t.sv += 0.5; return; }
+    t.g -= t.kind === 'fort' ? 0.5 : 1;
+    t.sv -= 1.1;
+    if (Math.random() < 0.5) spark(d.x, d.y, d.o, 2, 50);
+    if (t.g <= 1e-6) capture(t, d.o, Math.atan2(d.y - t.y, d.x - t.x));
+  }
+
+  function capture(t, o, ang) {
+    t.capFrom = t.owner; t.owner = o; t.g = 0; t.acc = 0; t.q = null;
+    t.capT = s.t; t.capAng = ang; t.sv += 7;
+    s.caps[o]++;
+    wave(t.x, t.y, o, t.br + 4, t.br + 46, 0.6, 3);
+    wave(t.x, t.y, 'w', t.br, t.br + 22, 0.35, 2);
+    spark(t.x, t.y, o, 22, 150);
+    s.shake = Math.max(s.shake, t.home || t.kind !== 'circle' ? 4 : 2.4);
+    if (t.kind === 'star') for (const n of s.nodes) if (n.owner === o && n !== t) s.beams.push({ a: t.id, b: n.id, o, t: 0 });
+  }
+
+  // ---------- effects ----------
+  function spark(x, y, o, k, v) {
+    for (let i = 0; i < k; i++) {
+      if (s.np >= 900) return;
+      let p = s.parts[s.np]; if (!p) { p = {}; s.parts.push(p); } s.np++;
+      const a = Math.random() * 6.283, sp = v * (0.3 + Math.random() * 0.7);
+      p.x = x; p.y = y; p.vx = Math.cos(a) * sp; p.vy = Math.sin(a) * sp;
+      p.max = p.life = 0.35 + Math.random() * 0.45; p.o = o; p.sz = 5 + Math.random() * 5;
+    }
+  }
+  function wave(x, y, o, r0, r1, dur, lw) { if (s.waves.length < 80) s.waves.push({ x, y, o, r0, r1, dur, lw, t: 0 }); }
+
+  // ---------- simulation ----------
+  let gHead = new Int32Array(1), gNext = new Int32Array(1024);
+  const GC = 12, GCOLS = Math.ceil(VW / GC) + 3, GROWS = Math.ceil(VH / GC) + 3;
+  gHead = new Int32Array(GCOLS * GROWS);
+
+  function step(dt) {
+    s.t += dt;
+    const so = s.nodes[s.starId].owner;
+    for (const n of s.nodes) {
+      n.sv += (-n.sc * 220 - n.sv * 13) * dt; n.sc += n.sv * dt;   // squash spring
+      n.flash = Math.max(0, n.flash - dt * 2.5);
+      if (n.owner && n.g < n.cap) {
+        n.acc += (n.lvl + (so === n.owner ? 1 : 0)) * PROD * dt;
+        if (n.acc >= 1) { n.acc -= 1; n.g = Math.min(n.cap, n.g + 1); n.flash = 1; }
+      }
+      if (n.q) {
+        if (n.q.o !== n.owner) n.q = null;
+        else {
+          n.q.t -= dt;
+          while (n.q && n.q.t <= 0) {
+            if (n.g < 1 || n.q.left <= 0) { n.q = null; break; }
+            const q = n.q, ln = q.k++ % q.lanes;
+            launch(n, s.nodes[q.to], ln - (q.lanes - 1) / 2); n.g -= 1; n.q.left--; n.q.t += 1 / n.q.rate;
+          }
+        }
+      }
+    }
+    // move and arrive
+    const D = s.dots;
+    for (let i = 0; i < s.nd; i++) {
+      const d = D[i]; d.x += d.vx * dt; d.y += d.vy * dt; d.age += dt;
+      const t = s.nodes[d.t], dx = t.x - d.x, dy = t.y - d.y;
+      if (dx * dx + dy * dy < t.ar * t.ar || dx * d.vx + dy * d.vy < 0) { d.dead = true; arrive(d, t); }
+    }
+    annihilate();
+    compact();
+    // effects
+    for (let i = 0; i < s.np; i++) {
+      const p = s.parts[i]; p.life -= dt;
+      if (p.life <= 0) { s.parts[i] = s.parts[s.np - 1]; s.parts[s.np - 1] = p; s.np--; i--; continue; }
+      const f = Math.pow(0.04, dt); p.vx *= f; p.vy *= f; p.x += p.vx * dt; p.y += p.vy * dt;
+    }
+    for (let i = s.waves.length - 1; i >= 0; i--) if ((s.waves[i].t += dt) > s.waves[i].dur) s.waves.splice(i, 1);
+    for (let i = s.beams.length - 1; i >= 0; i--) if ((s.beams[i].t += dt) > 0.9) s.beams.splice(i, 1);
+    s.shake *= Math.pow(0.002, dt);
+    if (!s.over) {
+      for (const o of [E, P]) {
+        const ai = ais[o];
+        if (ai && s.t >= ai.next) { aiThink(o, ai); ai.next = s.t + (o === E ? AI_THINK : 1.5) + Math.random() * 0.6; }
+      }
+      checkOver();
+    } else if (!s.shown && s.t >= s.showAt) showEnd();
+  }
+
+  function annihilate() {
+    const D = s.dots, nd = s.nd;
+    if (gNext.length < nd) gNext = new Int32Array(nd * 2);
+    gHead.fill(-1);
+    for (let i = 0; i < nd; i++) {
+      const d = D[i]; if (d.dead) continue;
+      const cx = Math.max(0, Math.min(GCOLS - 1, ((d.x / GC) | 0) + 1)), cy = Math.max(0, Math.min(GROWS - 1, ((d.y / GC) | 0) + 1));
+      const k = cy * GCOLS + cx; d.cell = k; gNext[i] = gHead[k]; gHead[k] = i;
+    }
+    for (let i = 0; i < nd; i++) {
+      const a = D[i]; if (a.dead) continue;
+      const cx = a.cell % GCOLS, cy = (a.cell / GCOLS) | 0;
+      outer: for (let yy = cy - 1; yy <= cy + 1; yy++) {
+        if (yy < 0 || yy >= GROWS) continue;
+        for (let xx = cx - 1; xx <= cx + 1; xx++) {
+          if (xx < 0 || xx >= GCOLS) continue;
+          for (let j = gHead[yy * GCOLS + xx]; j !== -1; j = gNext[j]) {
+            const b = D[j];
+            if (b.dead || b.o === a.o) continue;
+            const dx = b.x - a.x, dy = b.y - a.y;
+            if (dx * dx + dy * dy < KILL_D2) {
+              a.dead = b.dead = true;
+              const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+              spark(mx, my, 'w', 1, 40); spark(mx, my, a.o, 1, 70); spark(mx, my, b.o, 1, 70);
+              if (Math.random() < 0.18) wave(mx, my, 'w', 2, 13, 0.25, 1.4);
+              break outer;
+            }
+          }
+        }
+      }
+    }
+  }
+  function compact() {
+    const D = s.dots;
+    for (let i = 0; i < s.nd; i++) {
+      if (D[i].dead) { const t = D[i]; D[i] = D[s.nd - 1]; D[s.nd - 1] = t; s.nd--; i--; }
+    }
+  }
+
+  function checkOver() {
+    let pn = 0, en = 0, pd = 0, ed = 0, pg = 0, eg = 0;
+    for (const n of s.nodes) { if (n.owner === P) { pn++; pg += n.g; } else if (n.owner === E) { en++; eg += n.g; } }
+    for (let i = 0; i < s.nd; i++) { if (s.dots[i].o === P) pd++; else ed++; }
+    s.pTotal = pg + pd; s.eTotal = eg + ed;
+    if (en === 0 && ed === 0) finish(P);
+    else if (pn === 0 && pd === 0) finish(E);
+  }
+  function finish(w) {
+    hint.classList.add('off');
+    s.over = true; s.winner = w === P ? 'player' : 'enemy'; s.endT = s.t; s.showAt = s.t + 1.1;
+    let k = 0;
+    for (const n of s.nodes) if (n.owner === w) { const r = n.br; setTimeoutSim(k++ * 0.08, () => { wave(n.x, n.y, w, r, r + 60, 0.9, 3); n.sv += 6; }); }
+  }
+  // tiny timer in simulation time (respects ?speed)
+  const timers = [];
+  function setTimeoutSim(dt, fn) { timers.push({ at: s.t + dt, fn, s }); }
+  function runTimers() {
+    for (let i = timers.length - 1; i >= 0; i--) {
+      const tm = timers[i];
+      if (tm.s !== s) { timers.splice(i, 1); continue; }
+      if (s.t >= tm.at) { timers.splice(i, 1); tm.fn(); }
+    }
+  }
+
+  // ---------- computer opponent ----------
+  // counts dots heading to each node (flying + still queued), by owner
+  function incoming() {
+    const inc = s.nodes.map(() => [0, 0, 0]);
+    for (let i = 0; i < s.nd; i++) { const d = s.dots[i]; inc[d.t][d.o]++; }
+    for (const n of s.nodes) if (n.q && n.owner) inc[n.q.to][n.owner] += Math.min(n.q.left, Math.floor(n.g));
+    return inc;
+  }
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const prodOf = (n, o) => (n.lvl + (s.nodes[s.starId].owner === o ? 1 : 0)) * PROD;
+  function value(t, foe) {
+    let v = t.lvl + (t.kind === 'star' ? 5 : t.kind === 'fort' ? 2.2 : t.kind === 'fast' ? 2.5 : 0);
+    if (t.owner === foe) v += 2 + (t.home ? 1 : 0);
+    return v;
+  }
+  function aiThink(me, ai) {
+    const foe = 3 - me;
+    const mine = s.nodes.filter((n) => n.owner === me);
+    if (!mine.length) return;
+    const inc = incoming();
+    const avail = {};
+    for (const m of mine) {
+      const w = m.kind === 'fort' ? 0.5 : 1;
+      const hold = m.g + inc[m.id][me] - inc[m.id][foe] * w;
+      m._need = hold < 2 ? Math.ceil((2 - hold) / 1) + 2 : 0;
+      const keep = 2 + (m.home ? 4 : 0) + inc[m.id][foe] * w;
+      avail[m.id] = m.q ? 0 : Math.max(0, Math.floor(m.g - keep));
+    }
+    // 1) defend a node about to fall
+    const threatened = mine.filter((m) => m._need > 0).sort((a, b) => value(b, foe) - value(a, foe));
+    for (const m of threatened) {
+      const src = mine.filter((x) => x !== m && avail[x.id] > 0).sort((a, b) => dist(a, m) - dist(b, m));
+      let need = m._need, plan = [];
+      for (const x of src) { if (need <= 0) break; const k = Math.min(avail[x.id], need); plan.push([x, k]); need -= k; }
+      if (plan.length && need < m._need * 0.5) { plan.forEach(([x, k]) => send(x, m, k)); return; }
+    }
+    // 2) now and then a heavy blow from several nodes at once
+    if (s.t >= ai.strikeAt) {
+      const strikers = mine.filter((m) => m.g >= 8 && !m.q);
+      const pool = strikers.reduce((a, m) => a + Math.floor(m.g * 0.7), 0);
+      let best = null, bs = 0;
+      for (const t of s.nodes) {
+        if (t.owner !== foe) continue;
+        const eta = dist(t, strikers[0] || mine[0]) / DOT_SPEED;
+        const need = (t.g + prodOf(t, foe) * eta + inc[t.id][foe]) * (t.kind === 'fort' ? 2 : 1) + 4;
+        const sc2 = value(t, foe) / need;
+        if (pool >= need * 1.2 && sc2 > bs) { bs = sc2; best = t; }
+      }
+      if (best && strikers.length >= 2) {
+        strikers.forEach((m) => send(m, best, Math.floor(m.g * 0.7)));
+        ai.strikeAt = s.t + 22 + Math.random() * 10;
+        return;
+      }
+    }
+    // 3) best affordable target: weak neutrals, thin player nodes
+    let best = null, bestScore = 0;
+    for (const t of s.nodes) {
+      if (t.owner === me) continue;
+      const src = mine.filter((x) => avail[x.id] > 0).sort((a, b) => dist(a, t) - dist(b, t)).slice(0, 3);
+      if (!src.length) continue;
+      const d0 = dist(src[0], t), eta = d0 / (DOT_SPEED * (src[0].kind === 'fast' ? 2 : 1));
+      let def = t.g;
+      if (t.owner === foe) def += prodOf(t, foe) * eta + inc[t.id][foe];
+      const need = Math.ceil(def * (t.kind === 'fort' ? 2 : 1) - inc[t.id][me] + 3 + def * 0.2);
+      if (need <= 0) continue;
+      const have = src.reduce((a, x) => a + avail[x.id], 0);
+      if (have < need) continue;
+      const score = value(t, foe) / (need + d0 / 28);
+      if (score > bestScore) { bestScore = score; best = { t, src, need }; }
+    }
+    if (best) {
+      let need = best.need;
+      const extra = Math.floor(avail[best.src[0].id] * 0.5);   // strike with weight, not the bare minimum
+      need = Math.max(need, Math.min(avail[best.src[0].id], best.need + extra));
+      for (const x of best.src) { if (need <= 0) break; const k = Math.min(avail[x.id], need); send(x, best.t, k); need -= k; }
+    }
+  }
+
+  // ---------- input ----------
+  const drag = { on: false, id: -1, src: [], x: 0, y: 0, all: false, hover: null, moved: false, sx: 0, sy: 0 };
+  let lastTap = { id: -1, t: -9 };
+  const toV = (e) => [(e.clientX - ox) / sc, (e.clientY - oy) / sc];
+  function nodeAt(x, y) {
+    let best = null, bd = 1e9;
+    for (const n of s.nodes) { const d = Math.hypot(n.x - x, n.y - y); if (d < n.hr && d < bd) { bd = d; best = n; } }
+    return best;
+  }
+  function acted() { if (!s.acted) { s.acted = true; hint.classList.add('off'); } }
+  function bindInput(c) {
+    c.addEventListener('pointerdown', (e) => {
+      if (s.over || drag.on) return;
+      const [x, y] = toV(e), n = nodeAt(x, y), now = performance.now() / 1000;
+      if (!n) return;
+      drag.id = e.pointerId; drag.x = x; drag.y = y; drag.sx = x; drag.sy = y; drag.moved = false; drag.hover = n;
+      drag.first = n;
+      if (n.owner === P) {
+        drag.on = true; drag.src = [n];
+        drag.all = lastTap.id === n.id && now - lastTap.t < 0.35;   // tap, then swipe: send everything
+        try { c.setPointerCapture(e.pointerId); } catch (_) {}
+      } else { drag.on = true; drag.src = []; }
+    });
+    c.addEventListener('pointermove', (e) => {
+      if (!drag.on || e.pointerId !== drag.id) return;
+      const [x, y] = toV(e); drag.x = x; drag.y = y;
+      if (Math.hypot(x - drag.sx, y - drag.sy) > 10) drag.moved = true;
+      const n = nodeAt(x, y); drag.hover = n;
+      // passing over own nodes adds them to the selection
+      if (drag.src.length && n && n.owner === P && !drag.src.includes(n)) { drag.src.push(n); n.sv += 2; }
+    });
+    const up = (e) => {
+      if (!drag.on || e.pointerId !== drag.id) return;
+      drag.on = false;
+      const [x, y] = toV(e), n = nodeAt(x, y), now = performance.now() / 1000;
+      if (!drag.moved || (n && n === drag.first && drag.src.length <= 1)) {
+        // a tap; two quick taps on a node send every dot you have to it
+        if (n && lastTap.id === n.id && now - lastTap.t < 0.35) { allTo(n); lastTap = { id: -1, t: -9 }; }
+        else if (n) lastTap = { id: n.id, t: now };
+        return;
+      }
+      lastTap = { id: -1, t: -9 };
+      if (!n || e.type === 'pointercancel') return;
+      const src = drag.src.filter((a) => a !== n && a.owner === P);
+      if (!src.length) return;
+      src.forEach((a) => send(a, n, drag.all ? a.g : half(a)));
+      n.sv += 1.5; acted();
+    };
+    c.addEventListener('pointerup', up);
+    c.addEventListener('pointercancel', up);
+  }
+  function allTo(t) {
+    let any = false;
+    for (const a of s.nodes) if (a.owner === P && a !== t && a.g >= 1) { send(a, t, a.g); any = true; }
+    if (any) { t.sv += 3; wave(t.x, t.y, P, t.br, t.br + 30, 0.45, 2.5); acted(); }
+  }
+  // iOS: a quick second tap must not become the browser's double-tap zoom
+  let lastEnd = 0;
+  document.addEventListener('touchend', (e) => {
+    const t = performance.now();
+    if (t - lastEnd < 400 && !e.target.closest('button, a')) e.preventDefault();
+    lastEnd = t;
+  }, { passive: false });
+  document.addEventListener('dblclick', (e) => e.preventDefault());
+  for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, (e) => e.preventDefault());
+  document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+  document.addEventListener('contextmenu', (e) => e.preventDefault());
+  addEventListener('scroll', () => { if (scrollX || scrollY) scrollTo(0, 0); });
+
+  // ---------- drawing ----------
+  function shapePath(c, n, R) {
+    c.beginPath();
+    if (n.kind === 'fort') {
+      const h = R * 0.98, rr = R * 0.26;
+      c.roundRect ? c.roundRect(n.x - h, n.y - h, h * 2, h * 2, rr) : c.rect(n.x - h, n.y - h, h * 2, h * 2);
+    } else if (n.kind === 'fast') {
+      roundPoly(c, n.x, n.y + R * 0.12, R * 1.5, 3, -Math.PI / 2, R * 0.22);
+    } else if (n.kind === 'star') {
+      const pts = [];
+      for (let i = 0; i < 10; i++) {
+        const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? R * 0.84 : R * 1.42;
+        pts.push([n.x + Math.cos(a) * rr, n.y + Math.sin(a) * rr]);
+      }
+      roundPts(c, pts, R * 0.12);
+    } else c.arc(n.x, n.y, R, 0, Math.PI * 2);
+  }
+  function roundPoly(c, x, y, R, k, a0, rr) {
+    const pts = [];
+    for (let i = 0; i < k; i++) { const a = a0 + i * Math.PI * 2 / k; pts.push([x + Math.cos(a) * R, y + Math.sin(a) * R]); }
+    roundPts(c, pts, rr);
+  }
+  function roundPts(c, pts, rr) {
+    const k = pts.length, m = (i) => pts[(i + k) % k];
+    const s0 = [(m(-1)[0] + m(0)[0]) / 2, (m(-1)[1] + m(0)[1]) / 2];
+    c.moveTo(s0[0], s0[1]);
+    for (let i = 0; i < k; i++) c.arcTo(m(i)[0], m(i)[1], m(i + 1)[0], m(i + 1)[1], rr);
+    c.closePath();
+  }
+
+  let frac = 0.5;
+  function render() {
+    const c = ctx, t = s.t;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+    c.drawImage(bg, 0, 0);
+
+    // power share, smoothed
+    let pt = 0, et = 0;
+    for (const n of s.nodes) { if (n.owner === P) pt += n.g; else if (n.owner === E) et += n.g; }
+    for (let i = 0; i < s.nd; i++) { if (s.dots[i].o === P) pt++; else et++; }
+    const target = pt + et > 0 ? pt / (pt + et) : 0.5;
+    frac += (target - frac) * 0.08;
+
+    // ambient territory light: blue from below, red from above, by share
+    c.globalCompositeOperation = 'lighter';
+    const cx = ox + VW * sc / 2, R = VH * sc * 0.75;
+    c.globalAlpha = 0.10 + 0.22 * frac; c.drawImage(HALO[1], cx - R, oy + VH * sc - R * 0.55, R * 2, R * 1.2);
+    c.globalAlpha = 0.10 + 0.22 * (1 - frac); c.drawImage(HALO[2], cx - R, oy - R * 0.65, R * 2, R * 1.2);
+    c.globalAlpha = 1;
+
+    const shx = s.shake > 0.05 ? (Math.random() - 0.5) * 2 * s.shake : 0, shy = s.shake > 0.05 ? (Math.random() - 0.5) * 2 * s.shake : 0;
+    c.setTransform(dpr * sc, 0, 0, dpr * sc, dpr * (ox + shx * sc), dpr * (oy + shy * sc));
+
+    // halos
+    for (const n of s.nodes) {
+      const k = n.owner ? 1 : 0.45, pulse = 0.85 + 0.15 * Math.sin(t * 2.2 + n.phase);
+      const r = n.br * (3.0 + 0.4 * n.flash) * (1 + n.sc);
+      c.globalAlpha = Math.min(1, (0.7 + 0.3 * n.g / n.cap) * k * pulse + Math.max(0, 1 - (t - n.capT) * 1.5));
+      c.drawImage(HALO[n.owner], n.x - r, n.y - r, r * 2, r * 2);
+    }
+    c.globalAlpha = 1;
+
+    // star beams after a capture
+    for (const b of s.beams) {
+      const a = s.nodes[b.a], z = s.nodes[b.b], k = Math.min(1, b.t / 0.35), f = 1 - b.t / 0.9;
+      c.strokeStyle = css(b.o, 0.55 * f); c.lineWidth = 2.5;
+      c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(a.x + (z.x - a.x) * k, a.y + (z.y - a.y) * k); c.stroke();
+      if (k < 1) continue;
+      c.globalAlpha = f; c.drawImage(CORE[b.o], z.x - 18, z.y - 18, 36, 36); c.globalAlpha = 1;
+    }
+
+    // drag guides
+    if (drag.on && drag.src.length) {
+      const h = drag.hover && !(drag.src.length === 1 && drag.hover === drag.src[0]) ? drag.hover : null;
+      const tx = h ? h.x : drag.x, ty = h ? h.y : drag.y;
+      c.lineCap = 'round';
+      for (const a of drag.src) {
+        if (a === h) continue;
+        c.strokeStyle = css(P, drag.all ? 0.32 : 0.2); c.lineWidth = drag.all ? 9 : 6;
+        c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(tx, ty); c.stroke();
+        c.setLineDash([2.5, 9]); c.lineDashOffset = -t * 70;
+        c.strokeStyle = css(P, 0.95); c.lineWidth = drag.all ? 3.2 : 2.4;
+        c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(tx, ty); c.stroke();
+        c.setLineDash([]);
+      }
+      for (const a of drag.src) {
+        c.strokeStyle = css(P, 0.7); c.lineWidth = 2;
+        shapePath(c, a, a.r + 8 + Math.sin(t * 8) * 1.2); c.stroke();
+      }
+      if (h) {
+        c.strokeStyle = h.owner === P ? css(P, 0.9) : 'rgba(255,255,255,0.85)'; c.lineWidth = 2;
+        c.setLineDash([5, 5]); c.lineDashOffset = t * 30;
+        shapePath(c, h, h.r + 10 + Math.sin(t * 6) * 1.5); c.stroke(); c.setLineDash([]);
+      } else {
+        c.globalAlpha = 0.9; c.drawImage(CORE[P], drag.x - 12, drag.y - 12, 24, 24); c.globalAlpha = 1;
+      }
+    }
+
+    // dot trails, batched per owner
+    const D = s.dots;
+    c.lineCap = 'round';
+    for (const o of [P, E]) {
+      for (let pass = 0; pass < 2; pass++) {
+        c.beginPath();
+        for (let i = 0; i < s.nd; i++) {
+          const d = D[i]; if (d.o !== o) continue;
+          const len = Math.min(d.age, pass ? 0.045 : 0.14) * (d.fast ? 0.7 : 1);
+          c.moveTo(d.x, d.y); c.lineTo(d.x - d.vx * len, d.y - d.vy * len);
+        }
+        c.strokeStyle = css(o, pass ? 0.8 : 0.2); c.lineWidth = pass ? 2.2 : 5;
+        c.stroke();
+      }
+    }
+    // dot heads
+    for (let i = 0; i < s.nd; i++) {
+      const d = D[i], z = d.fast ? 14 : 13;
+      c.drawImage(CORE[d.o], d.x - z / 2, d.y - z / 2, z, z);
+    }
+
+    // node bodies
+    c.globalCompositeOperation = 'source-over';
+    for (const n of s.nodes) {
+      const R = n.r * (1 + n.sc);
+      shapePath(c, n, R);
+      c.fillStyle = '#060a15'; c.fill();
+      const fill = n.owner ? 0.10 + 0.22 * Math.min(1, n.g / n.cap) + 0.08 * n.flash : 0.06;
+      c.fillStyle = css(n.owner, fill); c.fill();
+    }
+    // rings (additive glow + crisp core), capture wave sweeps the new color around
+    c.globalCompositeOperation = 'lighter';
+    c.lineJoin = 'round';
+    for (const n of s.nodes) {
+      const R = n.r * (1 + n.sc), ct = (t - n.capT) / 0.5;
+      const ring = (o) => {
+        const a = o ? 1 : 0.5;
+        c.strokeStyle = css(o, 0.08 * a); c.lineWidth = 12; c.stroke();
+        c.strokeStyle = css(o, 0.24 * a); c.lineWidth = 5.5; c.stroke();
+        c.strokeStyle = css(o, 0.95 * a); c.lineWidth = 2; c.stroke();
+      };
+      shapePath(c, n, R);
+      if (ct < 1) {
+        ring(n.capFrom);
+        c.save();
+        const th = Math.PI * Math.min(1, ct * (2 - ct));
+        c.beginPath(); c.moveTo(n.x, n.y); c.arc(n.x, n.y, R * 3, n.capAng - th, n.capAng + th); c.closePath(); c.clip();
+        shapePath(c, n, R); ring(n.owner);
+        c.strokeStyle = `rgba(255,255,255,${0.8 * (1 - ct)})`; c.lineWidth = 3; c.stroke();
+        c.restore();
+      } else ring(n.owner);
+      if (n.kind !== 'circle') {   // inner echo line marks special nodes
+        shapePath(c, n, R * 0.72);
+        c.strokeStyle = css(n.owner, n.owner ? 0.35 : 0.2); c.lineWidth = 1.2; c.stroke();
+      }
+    }
+
+    // orbiting sparks on owned nodes; one extra while the star is yours
+    const so = s.nodes[s.starId].owner;
+    for (const n of s.nodes) {
+      if (!n.owner) continue;
+      const k = 2 + (so === n.owner ? 1 : 0), sp = 0.5 + n.lvl * 0.25 + (so === n.owner ? 0.4 : 0);
+      const rr = n.br + 7 + n.sc * n.r;
+      for (let i = 0; i < k; i++) {
+        const a = t * sp + n.phase + i * Math.PI * 2 / k, z = i === 2 ? 9 : 7;
+        c.drawImage(i === 2 ? CORE.w : CORE[n.owner], n.x + Math.cos(a) * rr - z / 2, n.y + Math.sin(a) * rr - z / 2, z, z);
+      }
+    }
+
+    // particles and waves
+    for (let i = 0; i < s.np; i++) {
+      const p = s.parts[i], f = p.life / p.max, z = p.sz * (0.4 + 0.6 * f);
+      c.globalAlpha = f; c.drawImage(CORE[p.o], p.x - z / 2, p.y - z / 2, z, z);
+    }
+    c.globalAlpha = 1;
+    for (const w of s.waves) {
+      const f = w.t / w.dur, e = 1 - Math.pow(1 - f, 3), r = w.r0 + (w.r1 - w.r0) * e;
+      c.strokeStyle = w.o === 'w' ? `rgba(255,245,235,${0.7 * (1 - f)})` : css(w.o, 0.85 * (1 - f));
+      c.lineWidth = w.lw * (1 - f * 0.6);
+      c.beginPath(); c.arc(w.x, w.y, r, 0, Math.PI * 2); c.stroke();
+    }
+
+    // numbers
+    c.globalCompositeOperation = 'source-over';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    for (const n of s.nodes) {
+      const v = Math.max(0, Math.ceil(n.g - 1e-6));
+      const fs = n.r * (n.kind === 'fast' ? 0.78 : n.kind === 'star' ? 0.8 : 0.86) * (1 + n.sc * 1.4);
+      c.font = `${n.owner ? 700 : 600} ${fs.toFixed(1)}px ${FONT}`;
+      c.fillStyle = n.owner === P ? '#eef8ff' : n.owner === E ? '#fff1f0' : 'rgba(215,222,238,0.72)';
+      c.fillText(String(v), n.x, n.y + fs * 0.06 + (n.kind === 'fast' ? n.r * 0.2 : 0));
+    }
+
+    // dim the field under the result
+    if (s.over) {
+      const k = Math.min(1, (t - s.endT) / 1.6);
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.fillStyle = `rgba(3,5,12,${0.72 * k})`; c.fillRect(0, 0, cv.width, cv.height);
+    }
+
+    // power bar: the only interface during the fight
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const bx0 = Math.max(ins.l + 96, W / 2 - 150), bx1 = Math.min(W - ins.r - 18, W / 2 + 170), by = ins.t + 22;
+    const mx = bx0 + (bx1 - bx0) * frac;
+    c.globalCompositeOperation = 'lighter'; c.lineCap = 'round';
+    for (const [o, a, b] of [[P, bx0, mx], [E, mx, bx1]]) {
+      if (b - a < 0.5) continue;
+      c.strokeStyle = css(o, 0.22); c.lineWidth = 7; c.beginPath(); c.moveTo(a, by); c.lineTo(b, by); c.stroke();
+      c.strokeStyle = css(o, 0.95); c.lineWidth = 2.5; c.beginPath(); c.moveTo(a, by); c.lineTo(b, by); c.stroke();
+    }
+    c.drawImage(CORE.w, mx - 9, by - 9, 18, 18);
+    c.globalCompositeOperation = 'source-over';
+  }
+
+  // ---------- end screen ----------
+  const hint = document.getElementById('hint'), endEl = document.getElementById('end');
+  function showEnd() {
+    s.shown = true;
+    const win = s.winner === 'player';
+    endEl.style.setProperty('--glow', win ? 'rgba(80,178,255,.85)' : 'rgba(255,88,96,.85)');
+    endEl.style.setProperty('--glowSoft', win ? 'rgba(80,178,255,.25)' : 'rgba(255,88,96,.25)');
+    endEl.querySelector('.title').textContent = win ? '\u041f\u043e\u0431\u0435\u0434\u0430' : '\u041f\u043e\u0440\u0430\u0436\u0435\u043d\u0438\u0435';
+    const sec = Math.round(s.endT), mm = Math.floor(sec / 60), ss = String(sec % 60).padStart(2, '0');
+    const nodes = s.nodes.filter((n) => n.owner === P).length;
+    endEl.querySelector('.sub').textContent = win ? `${mm}:${ss} · \u0432\u0441\u0435 ${nodes} \u0443\u0437\u043b\u043e\u0432 \u0442\u0432\u043e\u0438` : `${mm}:${ss} · \u043f\u0440\u043e\u0442\u0438\u0432\u043d\u0438\u043a \u0432\u0437\u044f\u043b \u0432\u0441\u0451`;
+    endEl.classList.add('on');
+  }
+  document.getElementById('again').addEventListener('click', () => { reset(); });
+
+  // ---------- test hooks ----------
+  window.__g = {
+    send(from, to, all) { const b = s.nodes[to]; from.forEach((i) => { const a = s.nodes[i]; if (a.owner === P) send(a, b, all ? a.g : half(a)); }); acted(); },
+    allTo(i) { allTo(s.nodes[i]); },
+    reset,
+    pause(v) { paused = !!v; },   // checks: freeze the frame for a screenshot
+  };
+
+  // ---------- loop ----------
+  layout();
+  reset();
+  addEventListener('resize', () => { clearTimeout(layout.tm); layout.tm = setTimeout(layout, 60); });
+  let last = performance.now(), acc = 0, paused = false;
+  function frame(now) {
+    if (paused) { last = now; requestAnimationFrame(frame); return; }
+    acc += Math.min(0.1, (now - last) / 1000) * SPEED; last = now;
+    let k = 0;
+    while (acc >= DT && k < 720) { step(DT); runTimers(); acc -= DT; k++; }
+    if (k >= 720) acc = 0;
+    render();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
