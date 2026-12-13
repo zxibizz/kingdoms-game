@@ -63,13 +63,18 @@ directions, each with 16 frames (2 standing, 8 walking, 6 attacking; the 14th is
    direction (d0 toward the camera, d2 right, d4 away, d6 left). The team colour is blue: the second side gets it in red.
 2. `uv run tools/sprite-atlas.py <folder> public/assets/chars/<card>.webp` — it reports frames cut by a cell's edge. The background is the
    #FF00FF joined to a cell's edge (plus gaps shut inside the figure), so
-   purple that belongs to the figure stays.
+   purple that belongs to the figure stays. If the art has no pure #FF00FF of its own, add `--all-gaps`: then every
+   patch of it is background (used for the lich and the cloud mage).
 3. A line in `SPRITES`, then `node tools/release.mjs --assets`. `size` makes the figure 1.37 × as tall on the screen as
    the unit's 3D model (the archer's scale; compare with `?units=3d`), `top` = figure height in atlas px × `size` / 128 × 1.77.
 
-Drawn so far: the archer, the knight, the brute, the gang (its three share one atlas), the servant, the shield bearer,
-the axe thrower, the battlemage and the mender (its attack frames also play on a healing pulse). Each atlas is one texture on the GPU, without mipmaps (8 MiB); a unit picks its frame with a
-uniform of its own material, and the shader turns the second side's blue red.
+Every unit is drawn: the archer, the knight, the brute, the gang (its three share one atlas), the servant, the shield
+bearer, the axe thrower, the battlemage, the mender (its attack frames also play on a healing pulse), the prowler (fades
+while unseen: `veil`), the marksman, the lich, the revenant (lies down and gets up), the sieger and the cloud mage. The
+cloud mage's cloud is part of the picture: `lift` is how high its cell's foot row hangs, `hover` the pace of the walking
+columns while it stands in the air. Each atlas is one texture on the GPU, without mipmaps (8 MiB); a unit picks its
+frame with a uniform of its own material, and the shader turns the second side's blue red. The 3D character files are
+loaded only for a card without an atlas (the offline cache still holds them).
 
 `public/sketch/sprites.html?unit=<card>` shows every direction and animation. `?units=3d` turns all drawn units back
 into models, `?<card>=3d` one of them; a unit whose atlas fails to load stays a model too.

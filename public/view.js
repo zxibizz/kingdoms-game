@@ -149,18 +149,20 @@ export async function createView(host, { onProgress } = {}) {
   // ---------- loading ----------
   const loader = new GLTFLoader(); const gl = {};
   const drawn = await loadSprites(THREE, spriteCards(new URLSearchParams(location.search)));   // the units drawn as sprites
-  const models = new Set(Object.entries(CHAR).filter(([card]) => !drawn[card]).map(([, f]) => f));
+  // 3D figures only for the cards without an atlas (?units=3d, or one that failed to load): with all of them drawn no
+  // character file, clip or held thing is fetched
+  const modelled = Object.keys(CHAR).filter(card => !drawn[card]), models = new Set(modelled.map(card => CHAR[card]));
   // files needed for what is in them, not for their figure: the revenant's has clips only it has, and an own figure's held things
-  const extra = ['skeleton_warrior', ...[...models].flatMap(m => (OWN[m]?.hold || []).map(h => h[1]))];
-  const charFiles = [...new Set([...models, ...extra])].map(f => `chars/${f}.glb`);
+  const extra = models.size ? ['skeleton_warrior', ...[...models].flatMap(m => (OWN[m]?.hold || []).map(h => h[1]))] : [];
+  const charFiles = [...new Set([...(models.size ? ['anims'] : []), ...models, ...extra])].map(f => `chars/${f}.glb`);
   const kit = ['building_tower_A_blue', 'building_tower_A_red', 'building_castle_blue', 'building_castle_red', 'building_tower_catapult_blue', 'building_tower_catapult_red', 'building_tower_B_blue', 'building_tower_B_red', 'building_barracks_blue', 'building_barracks_red', 'building_bridge_B', 'rock_single_A', 'cloud_small', 'waterlily_B', 'barrel', 'crate_A_big', 'sack', 'building_home_A_yellow', 'building_home_B_yellow', 'building_home_B_red', 'building_home_A_green', 'building_well_yellow', 'building_grain', 'building_windmill_yellow', 'trees_A_large', 'trees_B_large'].map(n => `kit/${n}.gltf`);
-  const held = [...new Set(Object.values(HOLD).flat().map(h => h[0]))].map(n => `skel/${n}.gltf`);
-  const all = ['chars/anims.glb', ...charFiles, ...held, ...kit]; let done = 0;
+  const held = [...new Set(modelled.flatMap(card => (HOLD[card] || []).map(h => h[0])))].map(n => `skel/${n}.gltf`);
+  const all = [...charFiles, ...held, ...kit]; let done = 0;
   const T0 = performance.now(), tl = (n) => { (window.__loadT = window.__loadT || []).push([n, Math.round(performance.now() - T0)]); };
   const progress = (k) => onProgress && onProgress(k);
   await Promise.all(all.map(f => new Promise((res, rej) => loader.load(`assets/${f}`, g => { gl[f] = g; done++; progress(done / all.length * 0.6); res(); }, undefined, rej))));
   tl('files');
-  const clips = [...gl['chars/anims.glb'].animations, ...gl['chars/skeleton_warrior.glb'].animations];   // the second file brings the clips only it has
+  const clips = ['anims', 'skeleton_warrior'].flatMap(f => gl[`chars/${f}.glb`]?.animations || []);   // the second file brings the clips only it has
   const clip = (n) => clips.find(c => c.name === n);
   const kitObj = (n, opts = {}) => prep(gl[`kit/${n}.gltf`].scene.clone(true), { recolor: /^building_/.test(n) ? 'warm' : null, ...opts });   // buildings and bridges in warm limestone
   // a kit model with its parts merged by material, plus one outline each: towers and buildings in 2–4 draws, not 8–14.
@@ -404,8 +406,8 @@ export async function createView(host, { onProgress } = {}) {
     const g = new THREE.Group(); g.add(model);
     const blob = new THREE.Mesh(blobGeo, decalMat(teamIdx, '', !!CARDS[card].air)); blob.position.y = 0.03; blob.visible = false; g.add(blob);   // shown only on ghosts: in a fight the decals are instanced
     let cloud = null;
-    if (CARDS[card].air) { cloud = kitObj('cloud_small', { outline: 0.03, shadow: false }); cloud.scale.setScalar(0.42 * US); cloud.position.y = 1.2 * US; g.add(cloud); }
-    const unit = { kind: 'unit', key: card + ':' + teamIdx, card, team: teamIdx, obj: g, model, body, blob, cloud, sprite, acts: {}, air: !!cloud, base: new THREE.Color((!sprite && TINT[card]) || '#ffffff'), glow: (!sprite && GLOW[card]) || 0, em: new THREE.Color(0) };
+    if (CARDS[card].air && !sprite) { cloud = kitObj('cloud_small', { outline: 0.03, shadow: false }); cloud.scale.setScalar(0.42 * US); cloud.position.y = 1.2 * US; g.add(cloud); }
+    const unit = { kind: 'unit', key: card + ':' + teamIdx, card, team: teamIdx, obj: g, model, body, blob, cloud, sprite, acts: {}, air: !!CARDS[card].air, base: new THREE.Color((!sprite && TINT[card]) || '#ffffff'), glow: (!sprite && GLOW[card]) || 0, em: new THREE.Color(0) };
     g.visible = false; arena.add(g);
     if (sprite) { resetSprite(unit, teamIdx ? 0 : Math.PI); return unit; }
     const mixer = unit.mixer = new THREE.AnimationMixer(model), acts = unit.acts;
@@ -415,18 +417,20 @@ export async function createView(host, { onProgress } = {}) {
     acts.Death_A.setLoop(THREE.LoopOnce, 1); acts.Death_A.clampWhenFinished = true;
     return unit;
   }
+  // how high a flyer's figure stands: a model rides a separate cloud, a drawn one has it in the picture
+  const airY = (e) => e.air ? (e.sprite ? e.sprite.lift : 1.62) * US : 0;
   function takeUnit(u) {
     const key = u.card + ':' + u.team, list = unitPool.get(key) || unitPool.set(key, []).get(key);
     const e = list.pop() || newUnitEntity(u.card, u.team);
     const s = SCALE[u.card] * US * (u.lvl >= 3 ? 1.08 : 1);
-    e.model.scale.setScalar(s); e.model.position.y = e.air ? 1.62 * US : 0;
+    e.model.scale.setScalar(s); e.model.position.y = airY(e);
     e.decal = (e.air ? 'a' : u.team + (u.lvl >= 3 ? 'g' : u.lvl === 2 ? 's' : '')); e.decalS = e.air ? 0.55 : 0.75 * Math.max(1, s / 0.375);
     e.obj.visible = true; e.obj.scale.setScalar(1); e.em.setScalar(e.glow); e.body.material.emissive.copy(e.em); e.body.material.color.copy(e.base); e.tint = ''; e.downOn = false; e.fxT = 0;
     for (const a of Object.values(e.acts)) a.stop();
     if (!e.sprite) for (const n of ['Idle', 'Running_A', 'Walking_A']) { e.acts[n].reset().play(); e.acts[n].setEffectiveWeight(n === 'Idle' ? 1 : 0); }
     if (e.sprite) resetSprite(e, u.face);
     else e.mixer.update(Math.random() * 0.5);
-    Object.assign(e, { id: u.id, x: u.x, z: u.z, px: u.x, pz: u.z, rx: u.x, rz: u.z, rface: u.face, hp: u.hp, flash: 0, deploy: 0.45, die: 0, attacking: 0, cycleCd: 9, atkT: u.atkT, pulseT: u.pulseT, loco: 0, stunT: 0, lastSp: 0, poofed: false, u, top: (e.sprite ? e.sprite.top : 1.75) * s + (e.air ? 1.62 * US : 0) });
+    Object.assign(e, { id: u.id, x: u.x, z: u.z, px: u.x, pz: u.z, rx: u.x, rz: u.z, rface: u.face, hp: u.hp, flash: 0, deploy: 0.45, die: 0, attacking: 0, cycleCd: 9, atkT: u.atkT, pulseT: u.pulseT, loco: 0, stunT: 0, lastSp: 0, poofed: false, u, top: (e.sprite ? e.sprite.top : 1.75) * s + airY(e) });
     return e;
   }
   function animateModel(e, u, dt) {
@@ -587,7 +591,7 @@ export async function createView(host, { onProgress } = {}) {
     if (c.kind === 'spell') { g = new THREE.Group(); const ring = new THREE.Mesh(ringFxGeo, new THREE.MeshBasicMaterial({ color: card === 'starfall' ? '#ffe680' : card === 'coldsnap' ? ICY : '#7aff8a', transparent: true, opacity: 0.9, depthWrite: false })); ring.scale.setScalar(c.radius); g.add(ring); arena.add(g); }
     else if (c.kind === 'building') { g = kitObj(`${BUILD[card]}_blue`, { outline: 0 }); g.scale.setScalar(BSCALE[card] * BS); g.traverse(o => { if (o.isMesh) { o.material = ghostOf(o.material); o.castShadow = false; } }); arena.add(g); }
     // the unit ghost's ground disc gets its own material copy: the ghost fades it, the field's decals must not fade
-    else { const e = newUnitEntity(card, 0); g = e.obj; e.blob.material = decalMat(0, '', !!e.air).clone(); e.blob.visible = true; e.model.scale.setScalar(SCALE[card] * US); if (e.air) e.model.position.y = 1.62 * US; e.acts.Idle?.play(); e.mixer?.update(0.2); e.model.traverse(o => { if (o.isSprite) { o.material.transparent = true; o.material.depthWrite = false; o.material.alphaTest = 0.08; } else if (o.isMesh && !o.userData.outline) o.material = ghostOf(o.material); if (o.userData.outline) o.visible = false; }); }
+    else { const e = newUnitEntity(card, 0); g = e.obj; e.blob.material = decalMat(0, '', !!e.air).clone(); e.blob.visible = true; e.model.scale.setScalar(SCALE[card] * US); if (e.air) e.model.position.y = airY(e); e.acts.Idle?.play(); e.mixer?.update(0.2); e.model.traverse(o => { if (o.isSprite) { o.material.transparent = true; o.material.depthWrite = false; o.material.alphaTest = 0.08; } else if (o.isMesh && !o.userData.outline) o.material = ghostOf(o.material); if (o.userData.outline) o.visible = false; }); }
     g.visible = false; ghosts.set(card, g); return g;
   }
   function setGhost(S, card, x, z, ok) {   // card: the hand card (its seal can widen the zone) or just an id
@@ -710,7 +714,7 @@ export async function createView(host, { onProgress } = {}) {
       statusInst.count = n; statusInst.instanceMatrix.needsUpdate = true; statusInst.instanceColor.needsUpdate = true; }
     for (const [id, e] of live) if (e.kind === 'unit' && !seen.has(id)) {
       live.delete(id);
-      for (const a of Object.values(e.acts)) a.stop(); e.acts.Death_A?.reset().play(); e.die = 1.0; if (!e.sprite) e.model.rotation.y = e.rface; e.body.material.emissive.setScalar(e.glow); e.body.material.color.copy(e.base);
+      for (const a of Object.values(e.acts)) a.stop(); e.acts.Death_A?.reset().play(); e.die = 1.0; if (!e.sprite) e.model.rotation.y = e.rface; e.body.material.emissive.setScalar(e.glow); e.body.material.color.copy(e.base); if (e.sprite) e.body.material.opacity = 1;
       dying.push(e);
     }
     for (let i = dying.length - 1; i >= 0; i--) {
@@ -835,6 +839,7 @@ export async function createView(host, { onProgress } = {}) {
   // what a unit's state looks like: a tint of the figure (frozen, slowed, unseen) and sparks (burning, the run-up's dust)
   function status(e, u, dt, y) {
     const key = u.frozen > 0 ? 'ice' : u.stealth ? 'dark' : u.burn ? 'burn' : u.slow > 0 ? 'chill' : '';
+    if (e.sprite?.veil) e.body.material.opacity = u.stealth ? 0.55 : 1;   // unseen: dark and half there
     if (key !== e.tint) { e.tint = key; const c = e.body.material.color.copy(e.base); e.em.setScalar(e.glow); if (key) { c.multiply(LOOK[key][0]); e.em.add(LOOK[key][1]); } if (!(e.flash > 0)) e.body.material.emissive.copy(e.em); }
     if (dt <= 0 || (e.fxT -= dt) > 0) return;
     e.fxT = 0.14;

@@ -49,7 +49,7 @@ function frames(time) {
   const k = time % ATTACK, base = { attacking: 0, after: AFTER, stride: (time * 2) % 1, clock: time };
   const shot = k >= LEAD && k < LEAD + AFTER;
   return [
-    columnOf(spec, base, { aim: null, walking: false }),
+    columnOf(spec, spec.hover ? { ...base, stride: (time / spec.hover) % 1 } : base, { aim: null, walking: false }),
     columnOf(spec, base, { aim: null, walking: true }),
     columnOf(spec, shot ? { ...base, attacking: LEAD + AFTER - k } : base, { aim: k < LEAD ? k / LEAD : null, walking: false }),
   ];

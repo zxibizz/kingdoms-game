@@ -5,6 +5,8 @@ export const LAYOUT = { cell: 128, cols: 16, rows: 8, foot: 121, stand: [0, 2], 
 
 // size: the cell's side in world units before the unit's scale; top: the health bar's height, before the same scale;
 // release: the column of the shot or the blow; stride: walk cycles per world unit; idle: seconds per standing cycle
+// Flying units: hover is the seconds per cycle of the walking columns while it stands in the air (they sway), lift the
+// height of the cell's foot row above the ground before the unit's size. veil: the figure fades while it is unseen.
 export const SPRITES = {
   archer: { size: 3, top: 4.15, release: 13, stride: 1.6, idle: 1.2 },
   knight: { size: 3.27, top: 4.48, release: 13, stride: 1.75, idle: 1.2 },
@@ -15,6 +17,12 @@ export const SPRITES = {
   axe: { size: 3.01, top: 4.27, release: 13, stride: 1.75, idle: 1.2 },
   battlemage: { size: 3.00, top: 4.15, release: 13, stride: 1.90, idle: 1.2 },
   mender: { size: 3.00, top: 4.15, release: 13, stride: 2.12, idle: 1.4 },
+  prowler: { size: 3.00, top: 4.19, release: 13, stride: 2.04, idle: 1.0, veil: true },
+  marksman: { size: 3.00, top: 4.15, release: 13, stride: 1.84, idle: 1.4 },
+  lich: { size: 3.10, top: 4.50, release: 13, stride: 1.75, idle: 1.5 },
+  revenant: { size: 3.15, top: 4.31, release: 13, stride: 1.81, idle: 1.3 },
+  sieger: { size: 2.70, top: 3.88, release: 13, stride: 1.51, idle: 1.5 },
+  cloudmage: { size: 3.60, top: 4.98, release: 13, stride: 1.20, idle: 1.2, hover: 1.1, lift: 0.8 },
 };
 
 export const atlasUrl = card => `assets/chars/${card}.webp`;
@@ -73,7 +81,7 @@ export function columnOf(spec, anim, { aim, walking }) {
   const [a0, an] = LAYOUT.attack, step = (k, n) => Math.min(n - 1, Math.max(0, Math.floor(k * n)));
   if (anim.attacking > 0) return spec.release + step(1 - anim.attacking / anim.after, a0 + an - spec.release);
   if (aim !== null) return a0 + step(aim, spec.release - a0);
-  if (walking) return LAYOUT.walk[0] + step(anim.stride, LAYOUT.walk[1]);
+  if (walking || spec.hover) return LAYOUT.walk[0] + step(anim.stride, LAYOUT.walk[1]);
   return LAYOUT.stand[0] + Math.floor(anim.clock / spec.idle * LAYOUT.stand[1]) % LAYOUT.stand[1];
 }
 
@@ -88,7 +96,7 @@ async function unitArt(THREE, card) {
   map.colorSpace = THREE.SRGBColorSpace; map.repeat.set(1 / LAYOUT.cols, 1 / LAYOUT.rows);
   map.generateMipmaps = false; map.minFilter = THREE.LinearFilter;   // a cell is drawn near its own size: no mipmaps, a quarter less memory
   return team => {
-    const mat = new THREE.SpriteMaterial({ map, alphaTest: 0.22, transparent: false });
+    const mat = new THREE.SpriteMaterial({ map, alphaTest: 0.22, transparent: !!spec.veil });
     mat.emissive = new THREE.Color(0);
     mat.userData.frame = new THREE.Vector2();
     mat.onBeforeCompile = shader => {
@@ -131,9 +139,10 @@ export function fallSprite(e, k) {
 
 // a new or reused figure, standing and facing `angle`
 export function resetSprite(e, angle) {
-  Object.assign(e, { row: rowOf(angle), stride: 0, clock: Math.random() * e.sprite.idle, attacking: 0, after: 0 });
+  Object.assign(e, { row: rowOf(angle), stride: e.sprite.hover ? Math.random() : 0, clock: Math.random() * e.sprite.idle, attacking: 0, after: 0 });
   fallSprite(e, 0);
-  setFrame(e.body, e.row, LAYOUT.stand[0]);
+  e.body.material.opacity = 1;
+  setFrame(e.body, e.row, e.sprite.hover ? LAYOUT.walk[0] : LAYOUT.stand[0]);
 }
 
 export function animateSprite(e, u, dt) {
@@ -143,6 +152,7 @@ export function animateSprite(e, u, dt) {
   e.atkT = u.atkT; e.pulseT = u.pulseT;
   const walking = u.state === 'move' && e.lastSp > 0.05;
   if (walking) e.stride = (e.stride + dt * e.lastSp * spec.stride) % 1;
+  else if (spec.hover) e.stride = (e.stride + dt / spec.hover) % 1;
   e.clock += dt;
   const aim = u.state === 'attack' && u.cd <= lead ? 1 - u.cd / lead : null;
   e.row = rowOf(e.rface, e.row);

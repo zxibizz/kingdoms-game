@@ -4,7 +4,9 @@
 # ///
 """Builds a unit's sprite atlas from its drawn sheets.
 
-    uv run tools/sprite-atlas.py <raw dir> public/assets/chars/<unit>.webp
+    uv run tools/sprite-atlas.py <raw dir> public/assets/chars/<unit>.webp [--all-gaps]
+
+--all-gaps: the art has no pure #FF00FF of its own, so every patch of it is background (the lich, the cloud mage).
 
 <raw dir> holds d0.png … d7.png: one sheet per screen direction (d0 toward the camera, then anticlockwise on screen:
 d2 right, d4 away, d6 left), 1024×1024, a 4×4 grid of 256 px cells on #FF00FF. Cells in reading order: 2 stand,
@@ -97,7 +99,7 @@ def soft_edge(background, excess):
     return band
 
 
-def key(sheet):
+def key(sheet, all_gaps=False):
     """#FF00FF → alpha with a soft edge. The background is the key colour joined to a cell's edge, the gaps shut inside
     the figure and the shadow under its feet; only they and their blend into the figure are touched, so a unit's own
     purples stay."""
@@ -106,7 +108,7 @@ def key(sheet):
     excess = np.clip(np.minimum(r, b) - g, 0, None)
     distance = np.maximum(np.maximum(1 - r, g), 1 - b)                  # from #FF00FF, the worst channel
     background = connected(distance < TOLERANCE)
-    background |= gaps(distance < 0.05, background, excess)
+    background |= distance < 0.05 if all_gaps else gaps(distance < 0.05, background, excess)
     background = shadows(background, (excess > 0.45) & (np.abs(r - b) < 0.12) & (g < 0.1), excess)
     band = soft_edge(background, excess)
     ratio = excess / np.maximum(np.maximum(r, b), 1e-3)                 # 1 on pure magenta, also on a dark blend of it
@@ -149,14 +151,14 @@ def half(cell):
     return (small * 255 + 0.5).clip(0, 255).astype(np.uint8)
 
 
-def main(src, dst):
+def main(src, dst, all_gaps=False):
     atlas = np.zeros((DIRS * CELL, FRAMES * CELL, 4), np.uint8)
     cut = []
     for d in range(DIRS):
         sheet = Image.open(pathlib.Path(src) / f'd{d}.png')
         if sheet.size != (RAW * 4, RAW * 4):
             sys.exit(f'd{d}.png is {sheet.size[0]}×{sheet.size[1]}, expected {RAW * 4}×{RAW * 4}')
-        rgba = key(sheet)
+        rgba = key(sheet, all_gaps)
         for f in range(FRAMES):
             y, x = f // 4 * RAW, f % 4 * RAW
             cell = rgba[y:y + RAW, x:x + RAW]
@@ -178,6 +180,6 @@ def main(src, dst):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) != 3:
-        sys.exit('usage: uv run tools/sprite-atlas.py <raw dir> <atlas.webp>')
-    main(sys.argv[1], sys.argv[2])
+    if len(sys.argv) not in (3, 4) or sys.argv[3:] not in ([], ['--all-gaps']):
+        sys.exit('usage: uv run tools/sprite-atlas.py <raw dir> <atlas.webp> [--all-gaps]')
+    main(sys.argv[1], sys.argv[2], len(sys.argv) == 4)
