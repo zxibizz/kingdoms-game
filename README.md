@@ -10,6 +10,8 @@ A card battle on a 3D arena: build your deck run by run, no ads, works offline.
     3 fights, rewards «1 of 3», deck of 8, relics, skips, the Foundation, stakes); `sim.js` — whole fights and runs
     with the AI on both sides (tests and balance);
   - `view.js` — the 3D arena (three.js, KayKit models, toon shading); `sprites.js` — the drawn units (see «Drawn units»); `client.js` + `index.html` — screens and input;
+  - `scenery.js` — the fence and the drawn scenery outside it, a set per theme; the scenery atlases and their frames
+    (`decor.js`) are built by `uv run tools/arena-decor.py <raw dir>`;
   - `lang.js` and `lang/<code>.js` — the game's words in 13 languages; `hubnav.js` — "back" inside the games hub;
   - `assets/` — KayKit CC0 models (characters stripped of unused clips by `tools/strip-glb.mjs`), `assets/cards/` —
     the card pictures (hand-painted, see «Card pictures»), `vendor/` — three.js;

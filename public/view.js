@@ -21,10 +21,11 @@ import * as THREE from 'three';
 import { GLTFLoader } from './vendor/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from './vendor/jsm/utils/SkeletonUtils.js';
 import { mergeGeometries } from './vendor/jsm/utils/BufferGeometryUtils.js';
+import { createScenery } from './scenery.js';
 import { CARDS, BRIDGES, TOWERS, RIVER, STEP, DOWN_TIME, zoneOk, charging } from './core.js';
 
 // colours since 0.4.0 (an art review against generated mock-ups): warm sun, limestone, turquoise water
-const PAL = { grass: '#86c540', water: '#45b8ec', waterDeep: '#2287d0', waterEdge: '#9fe2ff', blue: '#3a80f0', red: '#f04838', outline: '#3a2414', outer: '#74b443', fence: '#f7f2e6' };
+const PAL = { grass: '#86c540', water: '#45b8ec', waterDeep: '#2287d0', waterEdge: '#9fe2ff', blue: '#3a80f0', red: '#f04838', outline: '#3a2414', outer: '#74b443' };
 const US = 0.75;                                           // unit size (the owner found them too big)
 // The three arenas (run.js themeOf picks one). grassTile: world units one grass tile covers; tint, outer: of the meadow
 // inside and outside the fence; pathPx: the path tile's size on the 1024-wide path canvas (grey: how much of its colour is taken out);
@@ -162,7 +163,7 @@ export async function createView(host, { onProgress } = {}) {
   // files needed for what is in them, not for their figure: the revenant's has clips only it has, and an own figure's held things
   const extra = models.size ? ['skeleton_warrior', ...[...models].flatMap(m => (OWN[m]?.hold || []).map(h => h[1]))] : [];
   const charFiles = [...new Set([...(models.size ? ['anims'] : []), ...models, ...extra])].map(f => `chars/${f}.glb`);
-  const kit = ['building_tower_A_blue', 'building_tower_A_red', 'building_castle_blue', 'building_castle_red', 'building_tower_catapult_blue', 'building_tower_catapult_red', 'building_tower_B_blue', 'building_tower_B_red', 'building_barracks_blue', 'building_barracks_red', 'building_bridge_B', 'rock_single_A', 'cloud_small', 'waterlily_B', 'barrel', 'crate_A_big', 'sack', 'building_home_A_yellow', 'building_home_B_yellow', 'building_home_B_red', 'building_home_A_green', 'building_well_yellow', 'building_grain', 'building_windmill_yellow', 'trees_A_large', 'trees_B_large'].map(n => `kit/${n}.gltf`);
+  const kit = ['building_tower_A_blue', 'building_tower_A_red', 'building_castle_blue', 'building_castle_red', 'building_tower_catapult_blue', 'building_tower_catapult_red', 'building_tower_B_blue', 'building_tower_B_red', 'building_barracks_blue', 'building_barracks_red', 'building_bridge_B', 'rock_single_A', 'cloud_small', 'waterlily_B'].map(n => `kit/${n}.gltf`);
   const held = [...new Set(modelled.flatMap(card => (HOLD[card] || []).map(h => h[0])))].map(n => `skel/${n}.gltf`);
   const all = [...charFiles, ...held, ...kit]; let done = 0;
   const T0 = performance.now(), tl = (n) => { (window.__loadT = window.__loadT || []).push([n, Math.round(performance.now() - T0)]); };
@@ -280,22 +281,8 @@ export async function createView(host, { onProgress } = {}) {
   buildRiver();
   // static scenery: built as usual, then merged by material into a few meshes (plus one outline each)
   const statics = new THREE.Group();
-  // the border: a white picket fence — pointed pickets on two rails, the corners a thicker post (merged: one draw + outline)
-  {
-    const fm = new THREE.MeshToonMaterial({ color: PAL.fence, vertexColors: true, gradientMap: ramp }), geos = [];
-    let sd = 3; const rnd = () => (sd = (sd * 9301 + 49297) % 233280) / 233280;
-    const paint = (g, k) => { g = g.index ? g.toNonIndexed() : g; const n = g.attributes.position.count, col = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const top = g.attributes.normal.getY(i) > 0.5 ? 1.04 : 1; col.fill(k * top, i * 3, i * 3 + 3); } g.setAttribute('color', new THREE.BufferAttribute(col, 3)); geos.push(g); };
-    const picket = (x, z, along) => {
-      const h = 0.3 + rnd() * 0.03, k = 0.93 + rnd() * 0.07;
-      const b = new THREE.BoxGeometry(along ? 0.075 : 0.045, h, along ? 0.045 : 0.075); b.translate(x, h / 2, z); paint(b, k);
-      const t = new THREE.ConeGeometry(0.053, 0.07, 4); t.rotateY(Math.PI / 4); if (!along) t.rotateY(Math.PI / 2); t.scale(along ? 1 : 0.6, 1, along ? 0.6 : 1); t.translate(x, h + 0.035, z); paint(t, k);
-    };
-    const rail = (x0, x1, fixed, along, y) => { const len = x1 - x0, g = new THREE.BoxGeometry(along ? len : 0.035, 0.045, along ? 0.035 : len); g.translate(along ? (x0 + x1) / 2 : fixed + 0.03 * Math.sign(fixed), y, along ? fixed + 0.03 * Math.sign(fixed) : (x0 + x1) / 2); paint(g, 0.9); };
-    const side = (x0, x1, fixed, along) => { for (let a = x0; a <= x1 + 1e-6; a += 0.17) picket(along ? a : fixed, along ? fixed : a, along); rail(x0, x1, fixed, along, 0.09); rail(x0, x1, fixed, along, 0.22); };
-    side(-4.75, 4.75, -8.55, true); side(-4.75, 4.75, 8.55, true); side(-8.55, 8.55, -4.75, false); side(-8.55, 8.55, 4.75, false);
-    for (const x of [-4.75, 4.75]) for (const z of [-8.55, 8.55]) { const p = new THREE.BoxGeometry(0.13, 0.4, 0.13); p.translate(x, 0.2, z); paint(p, 0.97); const c = new THREE.ConeGeometry(0.1, 0.1, 4); c.rotateY(Math.PI / 4); c.translate(x, 0.45, z); paint(c, 0.97); }
-    const fence = new THREE.Mesh(mergeGeometries(geos, false), fm); fence.castShadow = fence.receiveShadow = true; arena.add(fence); arena.add(outlineOf(fence, 0.008));
-  }
+  // the fence and the drawn scenery outside it, a set per theme (scenery.js)
+  const scenery = await createScenery({ ramp, outlineOf, pitch: CAM_PITCH }); arena.add(scenery.root);
   const bridges = [];
   for (const x of BRIDGES) {
     const br = kitObj('building_bridge_B', { outline: 0 }); br.rotation.y = Math.PI / 6;
@@ -303,27 +290,14 @@ export async function createView(host, { onProgress } = {}) {
     const bb = new THREE.Box3().setFromObject(b); b.position.y += 0.32 - bb.max.y; b.updateMatrixWorld(true); bridges.push(b);
   }
   const P = [
-    // the field is all playable (units and buildings go anywhere): only flat rocks and the river's lilies inside the fence;
-    // outside, footprints clear the fence (large trees are ~1.9 across, so |x| 5.8; houses ~1.1)
+    // the field is all playable (units and buildings go anywhere): only flat rocks and the river's lilies inside the fence
     ['rock_single_A', -0.9, 2.2, 1.6, 0.4], ['rock_single_A', 1.1, -2.6, 1.4, 1.1], ['rock_single_A', 3.9, 0.9, 1.4, 2],
     ['waterlily_B', -0.6, 0.15, 1.2, 0], ['waterlily_B', 1.3, -0.25, 1, 1], ['waterlily_B', 3.9, 0.2, 1, 2],
-    // a sunny village outside: behind the red castle (what the camera shows of it) and down both sides
-    ['building_home_A_yellow', -3.5, -9.55, 1.15, 0.4], ['building_grain', -2.1, -9.7, 0.9, 0], ['building_home_B_yellow', 1.95, -9.6, 1.1, -0.3],
-    ['trees_A_large', -0.75, -9.6, 1.0, 0.2], ['trees_B_large', 0.75, -9.7, 1.0, 1.4], ['trees_B_large', -5.8, -9.5, 1.0, 0.8], ['trees_A_large', 5.8, -9.5, 1.0, 2.1],
-    ['trees_A_large', -5.8, -6.4, 1.0, 1], ['building_home_B_red', -5.3, -3.6, 1.0, Math.PI / 2], ['trees_B_large', -5.8, -1.4, 1.0, 0.3], ['building_grain', -5.75, 2.0, 1.0, 0],
-    ['building_home_A_green', -5.25, 4.6, 1.0, Math.PI / 2], ['trees_B_large', -5.8, 7.2, 1.0, 2],
-    ['trees_B_large', 5.8, -6.2, 1.0, 0.6], ['building_well_yellow', 5.2, -3.9, 1.0, 0], ['trees_A_large', 5.8, -1.6, 1.0, 1.7], ['building_home_A_yellow', 5.25, 2.4, 1.0, -Math.PI / 2],
-    ['trees_A_large', 5.8, 4.9, 1.0, 0.9], ['building_home_B_yellow', 5.3, 7.3, 1.0, -Math.PI / 2],
-    ['barrel', -2.9, -9.05, 1.4, 0], ['crate_A_big', 5.1, 0.6, 1.3, 0.4], ['sack', -4.25, -9.05, 1.4, 0.3], ['barrel', 5.15, 3.4, 1.4, 0.5],
   ];
   const shore = [], shoreStatics = new THREE.Group();   // the rocks along the river: not in the stone outpost
   { let sd = 11; const rnd = () => (sd = (sd * 9301 + 49297) % 233280) / 233280;
     for (const side of [-1, 1]) for (let x = -4.45; x < 4.5; x += 0.42 + rnd() * 0.3) { if (BRIDGES.some(b => Math.abs(x - b) < 0.95)) continue; shore.push(['rock_single_A', x, side * (RIVER + 0.02 + rnd() * 0.08), 0.55 + rnd() * 0.45, rnd() * 6]); } }
   for (const [list, into] of [[P, statics], [shore, shoreStatics]]) for (const [n, x, z, s, r] of list) { const o = kitObj(n, { outline: 0 }); o.position.set(x, n === 'waterlily_B' ? 0.05 : 0, z); o.scale.setScalar(s); o.rotation.y = r; into.add(o); }
-  // the windmill behind the red castle, kept out of the merge: its sails turn
-  const mill = kitObj('building_windmill_yellow', { outline: 0 }); mill.position.set(3.55, 0, -9.75); mill.scale.setScalar(1.2); mill.rotation.y = -0.35; arena.add(mill);
-  let millFan = null; const millParts = []; mill.traverse(o => { if (o.isMesh) millParts.push(o); if (/top_fan/.test(o.name)) millFan = o; });
-  for (const m of millParts) { const ol = outlineOf(m, 0.02); if (m === millFan) { ol.position.set(0, 0, 0); ol.quaternion.identity(); ol.scale.set(1, 1, 1); m.add(ol); } else m.parent.add(ol); }   // the sails' outline turns with them
   statics.updateMatrixWorld(true); shoreStatics.updateMatrixWorld(true);
   // deck height under the bridges, sampled once while the bridges are still separate meshes
   const ray = new THREE.Raycaster(), deck = new Map();
@@ -401,7 +375,7 @@ export async function createView(host, { onProgress } = {}) {
     const T = THEMES[key];
     ground.material.map = themeArt[key].ground; ground.material.color.set(T.tint); outer.material.map = themeArt[key].outer; outer.material.color.set(T.outer); scene.background.set(T.back); bankMat.color.set(T.bank);
     for (const k in dress) dress[k].visible = k === key;
-    rocks.visible = key !== 'b'; shadowsDirty();
+    rocks.visible = key !== 'b'; scenery.dress(key); shadowsDirty();
   }
 
   // ---------- towers (one per sim tower) ----------
@@ -808,7 +782,7 @@ export async function createView(host, { onProgress } = {}) {
     for (const tw of S.towers) if (tw.frozen > 0 && dt > 0 && Math.random() < dt * 6) { const o = towerObj.get(tw.id); if (o) P_SPARK.add({ x: tw.x + (Math.random() - 0.5) * 0.9, y: o.top * (0.3 + Math.random() * 0.6), z: tw.z + (Math.random() - 0.5) * 0.9, size: 1.2, color: '#eaf8ff', life: 0.6, vy: -0.6, spin: 5 }); }
     for (const [id, e] of live) if (e.kind === 'build' && !seen.has(id)) { live.delete(id); puffs(e.obj.position.x, 0.3, e.obj.position.z, 8, 0.22, puffMat, 0.6, 0.8, 0.9); releaseBuilding(e); }
     // towers: recoil, smoke when hurt, crumble when down
-    flagU.value = now; if (millFan) millFan.rotation.z = now * 0.6;
+    flagU.value = now; scenery.spin(now);
     for (const tw of S.towers) {
       const o = towerObj.get(tw.id); if (!o) continue;
       if (tw.hp <= 0) {
