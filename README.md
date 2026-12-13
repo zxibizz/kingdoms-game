@@ -61,8 +61,9 @@ directions, each with 16 frames (2 standing, 8 walking, 6 attacking; the 14th is
 
 1. Raw sheets `d0.png` … `d7.png` in a folder outside the repository: 1024×1024, a 4×4 grid on #FF00FF, one sheet per
    direction (d0 toward the camera, d2 right, d4 away, d6 left). The team colour is blue: the second side gets it in red.
-2. `uv run tools/sprite-atlas.py <folder> public/assets/chars/<card>.webp` — it reports frames cut by a cell's edge.
-   `--strict-key` for a unit drawn in a purple close to #FF00FF (the battlemage).
+2. `uv run tools/sprite-atlas.py <folder> public/assets/chars/<card>.webp` — it reports frames cut by a cell's edge. The background is the
+   #FF00FF joined to a cell's edge (plus gaps shut inside the figure), so
+   purple that belongs to the figure stays.
 3. A line in `SPRITES`, then `node tools/release.mjs --assets`. `size` makes the figure 1.37 × as tall on the screen as
    the unit's 3D model (the archer's scale; compare with `?units=3d`), `top` = figure height in atlas px × `size` / 128 × 1.77.
 
