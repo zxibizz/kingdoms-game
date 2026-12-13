@@ -149,7 +149,10 @@ export async function createView(host, { onProgress } = {}) {
   // ---------- loading ----------
   const loader = new GLTFLoader(); const gl = {};
   const drawn = await loadSprites(THREE, spriteCards(new URLSearchParams(location.search)));   // the units drawn as sprites
-  const charFiles = [...new Set(Object.entries(CHAR).filter(([card]) => !drawn[card]).map(([, f]) => f))].map(f => `chars/${f}.glb`);
+  const models = new Set(Object.entries(CHAR).filter(([card]) => !drawn[card]).map(([, f]) => f));
+  // files needed for what is in them, not for their figure: the revenant's has clips only it has, and an own figure's held things
+  const extra = ['skeleton_warrior', ...[...models].flatMap(m => (OWN[m]?.hold || []).map(h => h[1]))];
+  const charFiles = [...new Set([...models, ...extra])].map(f => `chars/${f}.glb`);
   const kit = ['building_tower_A_blue', 'building_tower_A_red', 'building_castle_blue', 'building_castle_red', 'building_tower_catapult_blue', 'building_tower_catapult_red', 'building_tower_B_blue', 'building_tower_B_red', 'building_barracks_blue', 'building_barracks_red', 'building_bridge_B', 'rock_single_A', 'cloud_small', 'waterlily_B', 'barrel', 'crate_A_big', 'sack', 'building_home_A_yellow', 'building_home_B_yellow', 'building_home_B_red', 'building_home_A_green', 'building_well_yellow', 'building_grain', 'building_windmill_yellow', 'trees_A_large', 'trees_B_large'].map(n => `kit/${n}.gltf`);
   const held = [...new Set(Object.values(HOLD).flat().map(h => h[0]))].map(n => `skel/${n}.gltf`);
   const all = ['chars/anims.glb', ...charFiles, ...held, ...kit]; let done = 0;
@@ -402,7 +405,7 @@ export async function createView(host, { onProgress } = {}) {
     const blob = new THREE.Mesh(blobGeo, decalMat(teamIdx, '', !!CARDS[card].air)); blob.position.y = 0.03; blob.visible = false; g.add(blob);   // shown only on ghosts: in a fight the decals are instanced
     let cloud = null;
     if (CARDS[card].air) { cloud = kitObj('cloud_small', { outline: 0.03, shadow: false }); cloud.scale.setScalar(0.42 * US); cloud.position.y = 1.2 * US; g.add(cloud); }
-    const unit = { kind: 'unit', key: card + ':' + teamIdx, card, team: teamIdx, obj: g, model, body, blob, cloud, sprite, acts: {}, air: !!cloud, base: new THREE.Color(TINT[card] || '#ffffff'), glow: GLOW[card] || 0, em: new THREE.Color(0) };
+    const unit = { kind: 'unit', key: card + ':' + teamIdx, card, team: teamIdx, obj: g, model, body, blob, cloud, sprite, acts: {}, air: !!cloud, base: new THREE.Color((!sprite && TINT[card]) || '#ffffff'), glow: GLOW[card] || 0, em: new THREE.Color(0) };
     g.visible = false; arena.add(g);
     if (sprite) { resetSprite(unit, teamIdx ? 0 : Math.PI); return unit; }
     const mixer = unit.mixer = new THREE.AnimationMixer(model), acts = unit.acts;
@@ -817,6 +820,7 @@ export async function createView(host, { onProgress } = {}) {
   // unit, `down` counts the seconds left). Returns true while the usual animation must not run.
   function downed(e, u, dt, y) {
     if (e.sprite) {   // a drawn unit lies down and gets up again
+      if (u.down > 0 && !e.downOn) { e.flash = 0; e.em.setScalar(e.glow); e.body.material.emissive.copy(e.em); e.body.material.color.copy(e.base); e.tint = ''; }
       e.hp = u.hp; e.u = u; e.downOn = u.down > 0;
       fallSprite(e, Math.max(0, Math.min(1, (DOWN_TIME - u.down) / (DOWN_TIME * 0.4), u.down / (DOWN_TIME * 0.6))));
       if (!e.downOn) e.attacking = 0;
@@ -856,10 +860,10 @@ export async function createView(host, { onProgress } = {}) {
   {
     const units = [], blds = [], shots = [];
     const shown = new Set();   // one figure of every model file and side is drawn here (its texture goes to the GPU); units are made per fight (prepare)
-    for (const card of Object.keys(CHAR)) { const look = drawn[card] ? card : CHAR[card]; if (shown.has(look)) continue; shown.add(look); for (const t of [0, 1]) { const e = newUnitEntity(card, t); e.obj.visible = true; e.obj.position.set(0, 0, 0); e.acts.Idle?.play(); units.push(e); } }
+    for (const card of Object.keys(CHAR)) { const look = drawn[card] ? 'drawn ' + card : CHAR[card]; if (shown.has(look)) continue; shown.add(look); for (const t of [0, 1]) { const e = newUnitEntity(card, t); e.obj.visible = true; e.obj.position.set(0, 0, 0); e.acts.Idle?.play(); units.push(e); } }
     for (const card of Object.keys(BUILD)) for (const t of [0, 1]) blds.push(takeBuilding({ card, team: t, x: 0, z: 0, id: -1 }));
     for (const k in shotInst) { shotInst[k].count = 1; shotInst[k].setMatrixAt(0, new THREE.Matrix4()); } trailInst.count = 1; shotBlobInst.count = 1; for (const k in decalInst) { decalInst[k].count = 1; decalInst[k].setMatrixAt(0, new THREE.Matrix4()); } statusInst.count = 1; statusInst.setMatrixAt(0, new THREE.Matrix4());
-    shown.clear(); for (const card of Object.keys(CARDS)) { const look = drawn[card] ? card : CHAR[card]; if (CARDS[card].token || shown.has(look)) continue; if (look) shown.add(look); ghostFor(card).visible = true; }   // the other ghosts are made when first dragged: same programs and textures
+    shown.clear(); for (const card of Object.keys(CARDS)) { const look = drawn[card] ? 'drawn ' + card : CHAR[card]; if (CARDS[card].token || shown.has(look)) continue; if (look) shown.add(look); ghostFor(card).visible = true; }   // the other ghosts are made when first dragged: same programs and textures
     puffs(0, 0, 0, 2, 0.1); puffs(0, 0, 0, 2, 0.1, dustMat); puffs(0, 0, 0, 2, 0.1, smokeMat); puffs(0, 0, 0, 2, 0.1, P_FIRE);
     for (const c of ['#fff6b0', '#bfe6ff', '#d6c0ff', '#ffd080']) sparks(0, 0, 0, c, 6);
     starfallFx(0, 0, 1); blessingFx(0, 0, 1); coldsnapFx(0, 0, 1, 0.1); blastFx(0, 0, 1); syncZones({ zones: [{ id: -1, kind: 'fire', x: 0, z: 0, r: 1, t: 1 }, { id: -2, kind: 'ice', x: 0, z: 0, r: 1, t: 1 }] }, 0); for (const c of ['#6fe0ff', '#ffffff', '#b8ff9a', '#fff27a', '#5dff7a', ICY, LIFE]) ringFx(0, 0, 1, c); ringFx(0, 0, 1, '#ff5340'); ringFx(0, 0, 1, PAL.blue); ringFx(0, 0, 1, PAL.red); ringFx(0, 0, 1, '#ffe680'); ringFx(0, 0, 1, '#7aff8a');

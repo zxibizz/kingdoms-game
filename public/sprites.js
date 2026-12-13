@@ -7,6 +7,12 @@ export const LAYOUT = { cell: 128, cols: 16, rows: 8, foot: 121, stand: [0, 2], 
 // release: the column of the shot or the blow; stride: walk cycles per world unit; idle: seconds per standing cycle
 export const SPRITES = {
   archer: { size: 3, top: 4.15, release: 13, stride: 1.6, idle: 1.2 },
+  knight: { size: 2.39, top: 3.27, release: 13, stride: 2.4, idle: 1.2 },
+  brute: { size: 2.1, top: 3.12, release: 13, stride: 2.3, idle: 1.5 },
+  gang: { size: 2.49, top: 2.97, release: 13, stride: 2.9, idle: 1.0 },
+  servant: { size: 2.48, top: 2.91, release: 13, stride: 3.2, idle: 1.0 },
+  shield: { size: 2.34, top: 3.28, release: 13, stride: 2.2, idle: 1.4 },
+  axe: { size: 2.2, top: 3.12, release: 13, stride: 2.4, idle: 1.2 },
 };
 
 export const atlasUrl = card => `assets/chars/${card}.webp`;
@@ -54,9 +60,9 @@ export function columnOf(spec, anim, { aim, walking }) {
   return LAYOUT.stand[0] + Math.floor(anim.clock / spec.idle * LAYOUT.stand[1]) % LAYOUT.stand[1];
 }
 
+// the frame is a uniform of the unit's own material: the textures are shared, so the atlas goes to the GPU once
 function setFrame(body, row, col) {
-  const map = body.material.map;
-  map.offset.set(col / LAYOUT.cols, (LAYOUT.rows - 1 - row) / LAYOUT.rows);
+  body.material.userData.frame.set(col / LAYOUT.cols, (LAYOUT.rows - 1 - row) / LAYOUT.rows);
 }
 
 async function unitArt(THREE, card) {
@@ -65,15 +71,17 @@ async function unitArt(THREE, card) {
   const maps = [blue, new THREE.CanvasTexture(recolor(blue.image))];
   for (const map of maps) { map.colorSpace = THREE.SRGBColorSpace; map.repeat.set(1 / LAYOUT.cols, 1 / LAYOUT.rows); }
   return team => {
-    // Clones share the GPU image; only the UV transform is per actor.
-    const mat = new THREE.SpriteMaterial({ map: maps[team].clone(), alphaTest: 0.22, transparent: false });
+    const mat = new THREE.SpriteMaterial({ map: maps[team], alphaTest: 0.22, transparent: false });
     mat.emissive = new THREE.Color(0);
+    mat.userData.frame = new THREE.Vector2();
     mat.onBeforeCompile = shader => {
       // Clear the raised bridge lip at the end of the ramp. Only bias depth,
       // keeping the foot pixel on the unit's projected ground position.
       shader.vertexShader = shader.vertexShader.replace('#include <logdepthbuf_vertex>',
         'vec4 nearer = projectionMatrix * (mvPosition + vec4(0.,0.,0.48,0.)); gl_Position.z = nearer.z * gl_Position.w / nearer.w;\n#include <logdepthbuf_vertex>');
       shader.uniforms.flash = { value: mat.emissive };
+      shader.uniforms.frame = { value: mat.userData.frame };
+      shader.vertexShader = 'uniform vec2 frame;\n' + shader.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv += frame;');
       shader.fragmentShader = 'uniform vec3 flash;\n' + shader.fragmentShader.replace(
         '#include <opaque_fragment>', 'outgoingLight += flash;\n#include <opaque_fragment>');
     };

@@ -26,21 +26,27 @@ WAVE = """async ([board, wave]) => {
   }
   return S.units.length;
 }"""
+# counts texture uploads to the GPU; atlas_uploads: those 2048 wide (the drawn units' atlases)
+TEXTURES = """(() => { window.__tex = { all: 0, atlas: 0 };
+  for (const name of ['texImage2D', 'texSubImage2D']) { const real = WebGL2RenderingContext.prototype[name];
+    WebGL2RenderingContext.prototype[name] = function (...a) { window.__tex.all++; if (a.some(x => x && x.width === 2048 && x.height === 1024)) window.__tex.atlas++; return real.apply(this, a); }; } })()"""
 out = {}
 try:
     with sync_playwright() as p:
         b = p.chromium.launch(args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
         pg = b.new_page(viewport={'width': 390, 'height': 844}, device_scale_factor=2)
         errs = []; pg.on('pageerror', lambda e: errs.append(str(e)))
+        pg.add_init_script(TEXTURES)
         pg.goto(url + '?fight'); pg.wait_for_function("window.__k && window.__k.mode === 'battle'", timeout=300000)
         out['load_ms'] = pg.evaluate("(window.__loadT || []).slice(-1)[0]?.[1]")
         out['programs_before'] = pg.evaluate("window.__k.V.renderer.info.programs.length")
-        pg.evaluate("window.__perfStats.frames.length = 0, window.__perfStats.js.length = 0, window.__peak = 0, window.__units = 0")
+        pg.evaluate("window.__tex.all = window.__tex.atlas = 0, window.__perfStats.frames.length = 0, window.__perfStats.js.length = 0, window.__peak = 0, window.__units = 0")
         pg.evaluate("setInterval(() => { const k = window.__k; window.__peak = Math.max(window.__peak, k.V.renderer.info.render.calls); window.__units = Math.max(window.__units, k.S.units.length); window.__tokens = Math.max(window.__tokens || 0, k.S.units.filter(u => u.token && u.team === 0).length); }, 50)")
         for i in range(8):
             pg.evaluate(WAVE, [board, i]); pg.wait_for_timeout(3000)
         st = pg.evaluate("(() => { const s = window.__perfStats, q = (a, p) => { const b = a.slice().sort((x, y) => x - y); return b[Math.floor(b.length * p)]; }; return { frames: s.frames.length, frame_med: q(s.frames, .5), frame_p90: q(s.frames, .9), js_med: q(s.js, .5), js_p90: q(s.js, .9) }; })()")
         out.update(st); out['peak_draws'] = pg.evaluate("window.__peak"); out['peak_units'] = pg.evaluate("window.__units"); out['peak_tokens_a_side'] = pg.evaluate("window.__tokens")
+        tex = pg.evaluate("window.__tex"); out['tex_uploads'] = tex['all']; out['atlas_uploads'] = tex['atlas']
         out['programs_after'] = pg.evaluate("window.__k.V.renderer.info.programs.length"); out['errors'] = errs[:5]
         b.close()
 finally:
