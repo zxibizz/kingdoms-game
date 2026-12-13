@@ -35,10 +35,20 @@ const THEMES = {
   b: { grassTile: 6.2, tint: '#ccecff', outer: '#aed2c8', back: '#63943a', pathPx: 290, grey: 0.92, edge: '#4f4a44', rim: '#8d857a', bank: '#948f86', kerb: '#aaa49a', stone: '#bcb6ac' },
   c: { grassTile: 6.2, tint: '#daf6ff', outer: '#c6e6d0', back: '#86b83c', pathPx: 330, edge: '#94652e', rim: '#d5a75e', bank: '#d6bd8a', deck: ['#eab766', '#f7cc80', '#f0c272', '#9c6a32'], kerb: '#c98f4a', stone: '#d9a35a' },
 };
-const PIC_CASTLE_W = 2.4, PIC_CASTLE_FWD = 0.45;              // the castle picture likewise
-const PIC_TOWER_W = 1.25, PIC_TOWER_DROP = 0.03, PIC_TOWER_FWD = 0.26;   // the side tower picture: width (world units), its bottom edge below the ground, moved toward the camera onto its pad (the picture's bottom is the base's front)
-const CAM_PITCH = Math.atan2(35, 23.95);                    // the battle camera looks down this much (the picture faces it)
-const BS = 0.83;                                           // building size
+// The buildings are pictures (tools/arena-pics.py), painted from the game camera's angle: w — the width on the field
+// (world units; the height follows the picture), fwd — how far the picture's bottom edge (the front of the base) stands
+// toward the camera from the building's middle; drop — the bottom edge below the ground
+const PICS = {
+  side: { file: 'tower', w: 1.26, fwd: 0.26 }, castle: { file: 'castle', w: 2.4, fwd: 0.45 }, frost: { file: 'frost', w: 1.3, fwd: 0.28, red: true },
+  watchtower: { file: 'watchtower', w: 1.1, fwd: 0.35 }, catapult: { file: 'catapult', w: 1.15, fwd: 0.4 }, barracks: { file: 'barracks', w: 1.45, fwd: 0.35 },
+};
+const PIC_DROP = 0.03;
+const BUILDINGS = ['catapult', 'watchtower', 'barracks'];   // the cards that put a building on the field
+// the march's defences (march.js) by their picture; the catapult and the barracks are a little larger as defences
+const DEFENCE = { side: ['side'], bow: ['side'], castle: ['castle'], cannon: ['catapult', 1.2], frost: ['frost'], garrison: ['barracks', 1.1] };
+// the towers' shadows are cast by KayKit towers nobody sees (model, size); the other buildings have a soft spot
+const CASTER = { side: ['building_tower_A_blue', 0.95], bow: ['building_tower_A_blue', 0.95], frost: ['building_tower_A_blue', 0.95], castle: ['building_castle_blue', 0.87] };
+const CAM_PITCH = Math.atan2(35, 23.95);                    // the battle camera looks down this much (the pictures face it)
 const CHAR = { knight: 'knight', shield: 'knight', brute: 'barbarian', axe: 'barbarian', sieger: 'barbarian', cloudmage: 'mage', battlemage: 'mage', mender: 'mage', archer: 'huntress', prowler: 'rogue_hooded', gang: 'rogue', marksman: 'rogue', lich: 'skeleton_mage', revenant: 'skeleton_warrior', servant: 'skeleton_minion' };
 const SCALE = { knight: 0.5, shield: 0.55, brute: 0.6, axe: 0.55, sieger: 0.7, cloudmage: 0.45, battlemage: 0.5, mender: 0.46, archer: 0.6, prowler: 0.47, gang: 0.4, marksman: 0.52, lich: 0.53, revenant: 0.5, servant: 0.36 };
 const SHOW = {
@@ -64,8 +74,6 @@ const ATTACK = {
   knight: ['1H_Melee_Attack_Slice_Diagonal', 0.40], shield: ['1H_Melee_Attack_Chop', 0.60], brute: ['1H_Melee_Attack_Chop', 0.60], axe: ['Throw', 0.68], cloudmage: ['Spellcast_Shoot', 0.30], battlemage: ['Spellcast_Shoot', 0.30], archer: ['Archery_Shot', 0.9], gang: ['1H_Melee_Attack_Chop', 0.60],
   sieger: ['2H_Melee_Attack_Chop', 0.85], mender: ['Spellcast_Shoot', 0.30], lich: ['Spellcast_Shoot', 0.30], revenant: ['1H_Melee_Attack_Slice_Diagonal', 0.40], servant: ['1H_Melee_Attack_Chop', 0.60], marksman: ['2H_Ranged_Shoot', 0.32], prowler: ['Dualwield_Melee_Attack_Chop', 0.88],
 };
-const BUILD = { catapult: 'building_tower_catapult', watchtower: 'building_tower_B', barracks: 'building_barracks' };
-const BSCALE = { catapult: 0.85, watchtower: 0.8, barracks: 0.95 };
 const INST = 96;                                           // most ground decals / status rings of one kind at once
 const RUN_SPEED = 2.6, WALK_SPEED = 1.15;                   // world units a second at which the clips' feet match (at model scale 0.5)
 
@@ -163,7 +171,7 @@ export async function createView(host, { onProgress } = {}) {
   // files needed for what is in them, not for their figure: the revenant's has clips only it has, and an own figure's held things
   const extra = models.size ? ['skeleton_warrior', ...[...models].flatMap(m => (OWN[m]?.hold || []).map(h => h[1]))] : [];
   const charFiles = [...new Set([...(models.size ? ['anims'] : []), ...models, ...extra])].map(f => `chars/${f}.glb`);
-  const kit = ['building_tower_A_blue', 'building_tower_A_red', 'building_castle_blue', 'building_castle_red', 'building_tower_catapult_blue', 'building_tower_catapult_red', 'building_tower_B_blue', 'building_tower_B_red', 'building_barracks_blue', 'building_barracks_red', 'building_bridge_B', 'rock_single_A', 'cloud_small', 'waterlily_B'].map(n => `kit/${n}.gltf`);
+  const kit = ['building_tower_A_blue', 'building_castle_blue', 'building_bridge_B', 'rock_single_A', 'cloud_small', 'waterlily_B'].map(n => `kit/${n}.gltf`);
   const held = [...new Set(modelled.flatMap(card => (HOLD[card] || []).map(h => h[0])))].map(n => `skel/${n}.gltf`);
   const all = [...charFiles, ...held, ...kit]; let done = 0;
   const T0 = performance.now(), tl = (n) => { (window.__loadT = window.__loadT || []).push([n, Math.round(performance.now() - T0)]); };
@@ -173,19 +181,6 @@ export async function createView(host, { onProgress } = {}) {
   const clips = ['anims', 'skeleton_warrior'].flatMap(f => gl[`chars/${f}.glb`]?.animations || []);   // the second file brings the clips only it has
   const clip = (n) => clips.find(c => c.name === n);
   const kitObj = (n, opts = {}) => prep(gl[`kit/${n}.gltf`].scene.clone(true), { recolor: /^building_/.test(n) ? 'warm' : null, ...opts });   // buildings and bridges in warm limestone
-  // a kit model with its parts merged by material, plus one outline each: towers and buildings in 2–4 draws, not 8–14.
-  // Clones share geometry; materials are shared too until a tower falls (then it clones its own, darkened)
-  const kitTpl = new Map();
-  function kitMerged(n) {
-    if (!kitTpl.has(n)) {
-      const src = kitObj(n, { outline: 0 }); src.updateMatrixWorld(true);
-      const byMat = new Map(); src.traverse(o => { if (!o.isMesh) return; const g = o.geometry.clone(); g.applyMatrix4(o.matrixWorld); (byMat.get(o.material) || byMat.set(o.material, []).get(o.material)).push(strip(g)); });
-      const grp = new THREE.Group();
-      for (const [mat, geos] of byMat) { const m = new THREE.Mesh(mergeGeometries(geos, false), mat); m.castShadow = m.receiveShadow = true; grp.add(m); grp.add(outlineOf(m, 0.02)); }
-      kitTpl.set(n, grp);
-    }
-    return kitTpl.get(n).clone();
-  }
 
   // ---------- one skinned mesh per character look ----------
   const m4 = new THREE.Matrix4(), skins = new Map();   // skins: the model's own material by card, before the team colours
@@ -254,24 +249,42 @@ export async function createView(host, { onProgress } = {}) {
     if (T.grey) { c.globalCompositeOperation = 'saturation'; c.globalAlpha = T.grey; c.fillStyle = '#808080'; c.fillRect(0, 0, T.pathPx, T.pathPx); c.globalCompositeOperation = 'multiply'; c.globalAlpha = 1; c.fillStyle = '#e4e2e0'; c.fillRect(0, 0, T.pathPx, T.pathPx); }
     themeArt[key] = { ground: grassAt(9.2, 16.8), outer: grassAt(70, 70), tile };
   }));
-  // side towers drawn as pictures (Nano Banana 2, painted from the game camera's angle): a plane facing the camera, its
-  // own light painted in; the KayKit tower under it stays invisible and only casts the shadow
-  const PIC = { side: { w: PIC_TOWER_W, fwd: PIC_TOWER_FWD }, castle: { w: PIC_CASTLE_W, fwd: PIC_CASTLE_FWD } };
-  for (const [kind, file] of [['side', 'tower'], ['castle', 'castle']]) {
-    const tex = await Promise.all(['blue', 'red'].map(c => new THREE.TextureLoader().loadAsync(`assets/arena/${file}_${c}.webp`)));
-    for (const t of tex) { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; }
-    PIC[kind].mats = tex.map(t => new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(1.1, 1.1, 1.1), transparent: true, alphaTest: 0.08 }));
+// the building pictures: a plane facing the camera, its own light painted in; one geometry and material per picture
+  const picTex = async (file) => { const t = await new THREE.TextureLoader().loadAsync(`assets/arena/${file}.webp`); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+  const pics = {};
+  await Promise.all(Object.entries(PICS).map(async ([kind, P]) => {
+    const tex = await Promise.all((P.red ? ['red'] : ['blue', 'red']).map(c => picTex(`${P.file}_${c}`)));
+    const h = P.w * tex[0].image.height / tex[0].image.width, geo = new THREE.PlaneGeometry(P.w, h); geo.translate(0, h / 2 - PIC_DROP, 0);
+    pics[kind] = { ...P, h, geo, mats: tex.map(t => new THREE.MeshBasicMaterial({ map: t, transparent: true, alphaTest: 0.08 })) };
+  }));
+  // the picture of one building, `size` times the usual, and where its top is: the picture leans back to face the camera,
+  // so the top is lower than the picture is tall and behind the building (topDz)
+  function picture(kind, team, size = 1) {
+    const P = pics[kind], mesh = new THREE.Mesh(P.geo, P.mats[Math.min(team, P.mats.length - 1)]);
+    mesh.rotation.x = -CAM_PITCH; mesh.position.z = P.fwd * size; mesh.scale.setScalar(size);
+    const tall = (P.h - PIC_DROP) * size, fwd = P.fwd * size, c = Math.cos(CAM_PITCH), sn = Math.sin(CAM_PITCH);
+    // launch: the height over the middle of the building that shows near the top of the picture — where its shots leave
+    return { mesh, w: P.w * size, fwd, top: tall * c, topDz: fwd - tall * sn, launch: (tall - fwd * sn) / c * 0.8 };
   }
-  const proxyMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
-  function towerPicture(o, team, s, kind) {
-    const P = PIC[kind];
-    o.traverse(x => { if (!x.isMesh || x.userData.flag) return; if (x.userData.outline) { x.visible = false; x.userData.hidden = true; } else { x.userData.orig = x.material; x.material = proxyMat; } });   // kept for the ruin
-    const img = P.mats[team].map.image, h = P.w * img.height / img.width;
-    const g = new THREE.PlaneGeometry(P.w, h); g.translate(0, h / 2 - PIC_TOWER_DROP, 0);
-    const pic = new THREE.Mesh(g, P.mats[team]); pic.rotation.order = 'YXZ'; pic.rotation.y = team === 1 ? Math.PI : 0; pic.rotation.x = -CAM_PITCH;
-    pic.position.z = (team === 1 ? -1 : 1) * P.fwd / s;   /* the red towers are turned round */ pic.scale.setScalar(1 / s); pic.castShadow = false; pic.receiveShadow = false; pic.userData.pic = true; o.add(pic); pic.userData.h = h; pic.userData.fwd = P.fwd; return pic;
+  // what is left of a fallen tower or castle: a picture flat on the ground (stretched, as the camera looks at a slant),
+  // so nothing walking over it is hidden
+  const ruinTex = await picTex('ruin');
+  const ruinMat = new THREE.MeshBasicMaterial({ map: ruinTex, alphaTest: 0.5 });
+  const ruinGeo = new THREE.PlaneGeometry(1, 1); ruinGeo.rotateX(-Math.PI / 2);
+  function ruinOf(x, z, w, fwd) {
+    const d = w * ruinTex.image.height / ruinTex.image.width / Math.sin(CAM_PITCH), m = new THREE.Mesh(ruinGeo, ruinMat);
+    m.scale.set(w, 1, d); m.position.set(x, 0.02, z + fwd - d / 2); arena.add(m); return m;
   }
-  const meadow = (map, color = '#ffffff') => new THREE.MeshToonMaterial({ map, color, gradientMap: ramp });
+  const proxyMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), casterGeos = new Map();
+  function caster(name) {
+    if (!casterGeos.has(name)) {
+      const src = gl[`kit/${name}.gltf`].scene, geos = []; src.updateMatrixWorld(true);
+      src.traverse(o => { if (!o.isMesh) return; const g = o.geometry.clone(); g.applyMatrix4(o.matrixWorld); geos.push(strip(g)); });
+      casterGeos.set(name, mergeGeometries(geos, false));
+    }
+    const m = new THREE.Mesh(casterGeos.get(name), proxyMat); m.castShadow = true; return m;
+  }
+    const meadow = (map, color = '#ffffff') => new THREE.MeshToonMaterial({ map, color, gradientMap: ramp });
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(9.2, 16.8), meadow(themeArt.a.ground, THEMES.a.tint));
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; arena.add(ground);
   const paths = new THREE.Mesh(new THREE.PlaneGeometry(9.2, 16.8), new THREE.MeshToonMaterial({ map: groundTexture(), transparent: true, depthWrite: false, gradientMap: ramp }));
@@ -380,37 +393,16 @@ export async function createView(host, { onProgress } = {}) {
 
   // ---------- towers (one per sim tower) ----------
   const towerObj = new Map();
-  // a team pennant on every tower: a pole and a cloth that waves in the vertex shader (one program, one draw a tower)
-  const flagU = { value: 0 };
-  const flagGeo = (() => {
-    const cloth = new THREE.PlaneGeometry(0.46, 0.26, 10, 1), pos = cloth.attributes.position;
-    for (let i = 0; i < pos.count; i++) { const x = pos.getX(i) + 0.23, y = pos.getY(i); pos.setXYZ(i, x + 0.015, 0.5 + y * (1 - 0.7 * x / 0.46), 0); }
-    const pole = new THREE.CylinderGeometry(0.02, 0.025, 0.66, 6); pole.translate(0, 0.33, 0);
-    const knob = new THREE.SphereGeometry(0.04, 8, 6); knob.translate(0, 0.67, 0);
-    const paint = (g, c) => { g = g.index ? g.toNonIndexed() : g; const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set(c, i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) g.deleteAttribute(k); return g; };
-    return mergeGeometries([paint(cloth, [1, 1, 1]), paint(pole, [0.32, 0.24, 0.16]), paint(knob, [1.6, 1.25, 0.5])], false);
-  })();
-  const flagMat = (col) => {
-    const m = new THREE.MeshToonMaterial({ color: col, vertexColors: true, side: THREE.DoubleSide, gradientMap: ramp });
-    m.onBeforeCompile = (sh) => { sh.uniforms.flagT = flagU; sh.vertexShader = 'uniform float flagT;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n float fk = max(0.0, position.x - 0.02) * 2.2; transformed.z += sin(flagT * 7.0 - position.x * 11.0) * 0.07 * fk; transformed.y += sin(flagT * 5.0 - position.x * 9.0) * 0.015 * fk;'); };
-    m.customProgramCacheKey = () => 'flag'; return m;
-  };
-  const flagMats = [flagMat(PAL.blue), flagMat(PAL.red)];
-  function placeTowers(S) {
-    for (const [, o] of towerObj) arena.remove(o.obj);
+function placeTowers(S) {
+    for (const [, o] of towerObj) { arena.remove(o.obj); if (o.ruin) { arena.remove(o.ruin); o.pic.material.dispose(); } }
     towerObj.clear();
     for (const t of S.towers) {
-      // the march's defences (march.js): a bow tower is the painted side tower, the others KayKit buildings in red
-      const col = t.team === 0 ? 'blue' : 'red', kitOf = { castle: 'building_castle', cannon: 'building_tower_catapult', frost: 'building_tower_B', garrison: 'building_barracks' }, n = `${kitOf[t.kind] || 'building_tower_A'}_${col}`;
-      const o = kitMerged(n); const s = (t.kind === 'castle' ? 1.05 : t.kind === 'garrison' ? 1.0 : 1.15) * BS;
-      const painted = t.kind === 'castle' || t.kind === 'side' || t.kind === 'bow';
-      const pic = painted ? towerPicture(o, t.team, s, t.kind === 'castle' ? 'castle' : 'side') : null;
-      if (t.kind === 'frost') o.traverse(x => { if (x.isMesh && !x.userData.outline) { x.material = x.material.clone(); x.material.color.lerp(new THREE.Color('#8fd8ff'), 0.7); } });   // frost: icy stone
-      o.position.set(t.x, 0, t.z); o.scale.setScalar(s); o.rotation.y = t.team === 1 ? Math.PI : 0; arena.add(o); o.updateMatrixWorld(true);
-      const bb = new THREE.Box3().setFromObject(pic || o);
-      const fl = new THREE.Mesh(flagGeo, flagMats[t.team]); fl.position.y = bb.max.y / s - 0.12 / s; fl.scale.setScalar(1.25 / s * (t.kind === "castle" ? 1.15 : 1)); fl.rotation.y = 0.2; fl.castShadow = true; fl.userData.flag = true; o.add(fl); if (pic) fl.visible = false;   // the picture has its own finial
-      const topDz = pic ? pic.userData.fwd - (pic.userData.h - PIC_TOWER_DROP) * Math.sin(CAM_PITCH) : 0;   // the picture leans back: its top is behind the tower
-      towerObj.set(t.id, { obj: o, pic, s, top: bb.max.y, topDz, down: 0, atkT: t.atkT ?? -9, recoil: 0, smokeT: 0, flag: fl });
+      const [kind, size = 1] = DEFENCE[t.kind] || DEFENCE.side, p = picture(kind, t.team, size), obj = new THREE.Group();
+      obj.add(p.mesh);
+      if (CASTER[t.kind]) { const [name, s] = CASTER[t.kind], m = caster(name); m.scale.setScalar(s); m.rotation.y = t.team === 1 ? Math.PI : 0; obj.add(m); }
+      else obj.add(spot(p.w));
+      obj.position.set(t.x, 0, t.z); arena.add(obj);
+      towerObj.set(t.id, { obj, pic: p.mesh, w: p.w, fwd: p.fwd, top: p.top, topDz: p.topDz, launch: t.kind === 'cannon' ? p.launch : p.top * 0.92, down: 0, ruin: null, atkT: t.atkT ?? -9, recoil: 0, smokeT: 0 });
     }
     shadowsDirty();
   }
@@ -419,6 +411,8 @@ export async function createView(host, { onProgress } = {}) {
   const blobTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,.5)'); g.addColorStop(0.7, 'rgba(0,0,0,.25)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
   const blobMat = new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false });
   const blobGeo = new THREE.PlaneGeometry(1, 1); blobGeo.rotateX(-Math.PI / 2);
+  // the soft spot under a building with no tower to cast its shadow, a little to the side the shadows fall
+  const spot = (w) => { const m = new THREE.Mesh(blobGeo, blobMat); m.scale.set(w * 1.35, 1, w * 0.95); m.position.set(w * 0.1, 0.02, 0.05); return m; };
   // the ground decal under a unit — soft shadow, team ring, gold ring at level 3 — one textured quad (one draw)
   const decalMats = {};
   const decalMat = (team, ring, air) => {   // ring: '' | 's' silver (level 2) | 'g' gold (level 3)
@@ -505,8 +499,11 @@ export async function createView(host, { onProgress } = {}) {
   function takeBuilding(b) {
     const col = b.team === 0 ? 'blue' : 'red', key = b.card + ':' + col, list = buildPool.get(key) || buildPool.set(key, []).get(key);
     let e = list.pop();
-    if (!e) { const o = kitMerged(`${BUILD[b.card]}_${col}`); const s = BSCALE[b.card] * BS; o.scale.setScalar(s); arena.add(o); o.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(o); e = { kind: 'build', key, obj: o, s, top: bb.max.y - bb.min.y }; }
-    e.obj.visible = true; e.obj.position.set(b.x, 0, b.z); e.obj.rotation.y = b.team === 1 ? Math.PI : 0; e.obj.scale.setScalar(e.s * 0.3);
+    if (!e) {
+      const p = picture(b.card, b.team), obj = new THREE.Group(); obj.add(p.mesh, spot(p.w)); arena.add(obj);
+      e = { kind: 'build', key, obj, pic: p.mesh, top: p.top, topDz: p.topDz, launch: p.launch };
+    }
+    e.obj.visible = true; e.obj.position.set(b.x, 0, b.z); e.obj.scale.setScalar(0.3); e.pic.scale.setScalar(1);
     Object.assign(e, { id: b.id, deploy: 0.4, atkT: b.atkT ?? -9, recoil: 0, b });
     shadowsDirty(); return e;
   }
@@ -635,7 +632,7 @@ export async function createView(host, { onProgress } = {}) {
     if (ghosts.has(card)) return ghosts.get(card);
     const c = CARDS[card]; let g;
     if (c.kind === 'spell') { g = new THREE.Group(); const ring = new THREE.Mesh(ringFxGeo, new THREE.MeshBasicMaterial({ color: card === 'starfall' ? '#ffe680' : card === 'coldsnap' ? ICY : '#7aff8a', transparent: true, opacity: 0.9, depthWrite: false })); ring.scale.setScalar(c.radius); g.add(ring); arena.add(g); }
-    else if (c.kind === 'building') { g = kitObj(`${BUILD[card]}_blue`, { outline: 0 }); g.scale.setScalar(BSCALE[card] * BS); g.traverse(o => { if (o.isMesh) { o.material = ghostOf(o.material); o.castShadow = false; } }); arena.add(g); }
+    else if (c.kind === 'building') { const p = picture(card, 0); p.mesh.material = ghostOf(p.mesh.material); g = new THREE.Group(); g.add(p.mesh); arena.add(g); }
     // the unit ghost's ground disc gets its own material copy: the ghost fades it, the field's decals must not fade
     else { const e = newUnitEntity(card, 0); g = e.obj; e.blob.material = decalMat(0, '', !!e.air).clone(); e.blob.visible = true; e.model.scale.setScalar(SCALE[card] * US); if (e.air) e.model.position.y = airY(e); e.acts.Idle?.play(); e.mixer?.update(0.2); e.model.traverse(o => { if (o.isSprite) { o.material.transparent = true; o.material.depthWrite = false; o.material.alphaTest = 0.08; } else if (o.isMesh && !o.userData.outline) o.material = ghostOf(o.material); if (o.userData.outline) o.visible = false; }); }
     g.visible = false; ghosts.set(card, g); return g;
@@ -773,30 +770,30 @@ export async function createView(host, { onProgress } = {}) {
     // buildings
     for (const b of S.builds) {
       seen.add(b.id); let e = live.get(b.id); if (!e) { e = takeBuilding(b); live.set(b.id, e); }
-      if (e.deploy > 0) { e.deploy = Math.max(0, e.deploy - dt); const k = 1 - e.deploy / 0.4; e.obj.scale.setScalar(e.s * (0.3 + 0.7 * easeOutBack(k))); if (e.deploy === 0) { puffs(b.x, 0.1, b.z, 6, 0.18, dustMat, 0.6, 0.4, 0.7); shadowsDirty(); } }
+      if (e.deploy > 0) { e.deploy = Math.max(0, e.deploy - dt); const k = 1 - e.deploy / 0.4; e.obj.scale.setScalar(0.3 + 0.7 * easeOutBack(k)); if (e.deploy === 0) { puffs(b.x, 0.1, b.z, 6, 0.18, dustMat, 0.6, 0.4, 0.7); shadowsDirty(); } }
       else if (b.atkT !== undefined && b.atkT !== e.atkT) { e.atkT = b.atkT; e.recoil = 0.18; }
-      if (e.recoil > 0) { e.recoil -= dt; const k = Math.max(0, e.recoil / 0.18); e.obj.scale.set(e.s * (1 + 0.06 * k), e.s * (1 - 0.08 * k), e.s * (1 + 0.06 * k)); }
+      if (e.recoil > 0) { e.recoil -= dt; const k = Math.max(0, e.recoil / 0.18); e.pic.scale.set(1 + 0.06 * k, 1 - 0.08 * k, 1); }
       e.b = b;
     }
     syncZones(S, dt);
     for (const tw of S.towers) if (tw.frozen > 0 && dt > 0 && Math.random() < dt * 6) { const o = towerObj.get(tw.id); if (o) P_SPARK.add({ x: tw.x + (Math.random() - 0.5) * 0.9, y: o.top * (0.3 + Math.random() * 0.6), z: tw.z + (Math.random() - 0.5) * 0.9, size: 1.2, color: '#eaf8ff', life: 0.6, vy: -0.6, spin: 5 }); }
     for (const [id, e] of live) if (e.kind === 'build' && !seen.has(id)) { live.delete(id); puffs(e.obj.position.x, 0.3, e.obj.position.z, 8, 0.22, puffMat, 0.6, 0.8, 0.9); releaseBuilding(e); }
     // towers: recoil, smoke when hurt, crumble when down
-    flagU.value = now; scenery.spin(now);
+    scenery.spin(now);
     for (const tw of S.towers) {
       const o = towerObj.get(tw.id); if (!o) continue;
       if (tw.hp <= 0) {
-        if (o.down === 0) { o.down = 1; o.flag.visible = false; if (o.pic) o.pic.material = o.pic.material.clone(); puffs(tw.x, 0.6, tw.z, 14, 0.35, dustMat, 1.2, 1.0, 1.3); sparks(tw.x, 1.2, tw.z, '#ffd080', 8); shake = Math.max(shake, tw.kind === 'castle' ? 0.5 : 0.3); }
+        if (o.down === 0) { o.down = 1; o.pic.material = o.pic.material.clone(); o.ruin = ruinOf(tw.x, tw.z, o.w * 0.95, o.fwd); puffs(tw.x, 0.6, tw.z, 14, 0.35, dustMat, 1.2, 1.0, 1.3); sparks(tw.x, 1.2, tw.z, '#ffd080', 8); shake = Math.max(shake, tw.kind === 'castle' ? 0.5 : 0.3); }
         if (o.down > 0) {
           o.down = Math.max(0, o.down - dt * 1.4); const k = 1 - o.down; if (dt > 0) shadowsDirty();   // the shadow follows the crumble (0.7 s)
-          o.obj.scale.set(o.s * (1 + 0.15 * k), o.s * (1 - 0.6 * easeInCubic(k)), o.s * (1 + 0.15 * k)); o.obj.position.y = -0.25 * k; o.obj.rotation.z = Math.sin(k * 9) * 0.04 * (1 - k);
-          if (o.pic) o.pic.material.opacity = 1 - easeInCubic(k);   // the picture fades as it sinks; the kit tower's stump is the ruin
-          if (o.down === 0) { if (o.pic) { o.pic.visible = false; o.obj.traverse(m => { if (m.userData.orig) m.material = m.userData.orig; if (m.userData.hidden) m.visible = true; }); } o.obj.traverse(m => { if (m.isMesh && !m.userData.outline && !m.userData.flag) { m.material = m.material.clone(); m.material.color.multiplyScalar(0.45); } }); shadowsDirty(); o.down = -1; }
+          o.obj.scale.set(1 + 0.15 * k, 1 - 0.6 * easeInCubic(k), 1 + 0.15 * k); o.obj.position.y = -0.25 * k; o.obj.rotation.z = Math.sin(k * 9) * 0.04 * (1 - k);
+          o.pic.material.opacity = 1 - easeInCubic(k);   // the building sinks and fades, the ruin stays
+          if (o.down === 0) { o.obj.visible = false; shadowsDirty(); o.down = -1; }
         }
         continue;
       }
       if (tw.atkT !== undefined && tw.atkT !== o.atkT) { o.atkT = tw.atkT; o.recoil = 0.2; }
-      if (o.recoil > 0) { o.recoil -= dt; const k = Math.max(0, o.recoil / 0.2); o.obj.scale.set(o.s * (1 + 0.03 * k), o.s * (1 - 0.04 * k), o.s * (1 + 0.03 * k)); }
+      if (o.recoil > 0) { o.recoil -= dt; const k = Math.max(0, o.recoil / 0.2); o.obj.scale.set(1 + 0.03 * k, 1 - 0.04 * k, 1 + 0.03 * k); }
       const hurt = 1 - tw.hp / tw.maxHp;
       if (hurt > 0.45 && dt > 0 && now - o.smokeT > 0.9 - hurt * 0.5) { o.smokeT = now; puffs(tw.x + (Math.random() - 0.5) * 0.5, o.top * 0.8, tw.z + (Math.random() - 0.5) * 0.5, 1, 0.16 + hurt * 0.1, smokeMat, 0.1, 0.9, 1.4); }
     }
@@ -893,14 +890,14 @@ export async function createView(host, { onProgress } = {}) {
     if (u.frozen > 0 && Math.random() < 0.4) P_SPARK.add({ x: e.rx + (Math.random() - 0.5) * 0.4, y: y + 0.2 + Math.random() * 0.8, z: e.rz + (Math.random() - 0.5) * 0.4, size: 1, color: '#eaf8ff', life: 0.5, vy: -0.4, spin: 5 });
     if (charging(u) && u.state === 'move') puffs(e.rx, y + 0.05, e.rz, 2, 0.13, dustMat, 0.25, 0.3, 0.5);
   }
-  function topOf(id) { const o = towerObj.get(id); if (o) return o.top * 0.92; const b = live.get(id); return b && b.kind === 'build' ? b.top * 0.9 : 2.2; }
+  function topOf(id) { const o = towerObj.get(id); if (o) return o.launch; const b = live.get(id); return b && b.kind === 'build' ? b.launch : 2.2; }
   function bars(S) {
     // health bars: towers always, units and buildings when hurt (units at their drawn, interpolated place)
     const out = [];
-    for (const tw of S.towers) { if (tw.hp <= 0) continue; const o = towerObj.get(tw.id); const p = project(tw.x, o.top + (o.topDz ? 0.25 : 0.62), tw.z + (o.topDz || 0)); /* above the pennant (or the picture's top) */ out.push({ x: p.x, y: p.y, f: tw.hp / tw.maxHp, team: tw.team, w: tw.kind === 'castle' ? 64 : 46, n: 1 }); }
+    for (const tw of S.towers) { if (tw.hp <= 0) continue; const o = towerObj.get(tw.id); const p = project(tw.x, o.top + 0.25, tw.z + o.topDz); /* above the picture's top */ out.push({ x: p.x, y: p.y, f: tw.hp / tw.maxHp, team: tw.team, w: tw.kind === 'castle' ? 64 : 46, n: 1 }); }
     for (const [, e] of live) {
       if (e.kind === 'unit') { const u = e.u; if (u.hp >= u.maxHp || u.down > 0) continue; const p = project(e.rx, e.obj.position.y + e.top + 0.12, e.rz); out.push({ x: p.x, y: p.y, f: u.hp / u.maxHp, team: u.team, w: u.maxHp > 1000 ? 28 : 22 }); }
-      else { const b = e.b; const p = project(b.x, e.top + 0.2, b.z); out.push({ x: p.x, y: p.y, f: b.hp / b.maxHp, team: b.team, w: 26 }); }
+      else { const b = e.b; const p = project(b.x, e.top + 0.22, b.z + e.topDz); out.push({ x: p.x, y: p.y, f: b.hp / b.maxHp, team: b.team, w: 26 }); }
     }
     return out;
   }
@@ -912,20 +909,19 @@ export async function createView(host, { onProgress } = {}) {
     const units = [], blds = [], shots = [];
     const shown = new Set();   // one figure of every model file and side is drawn here (its texture goes to the GPU); units are made per fight (prepare)
     for (const card of Object.keys(CHAR)) { const look = drawn[card] ? 'drawn ' + card : CHAR[card]; if (shown.has(look)) continue; shown.add(look); for (const t of [0, 1]) { const e = newUnitEntity(card, t); e.obj.visible = true; e.obj.position.set(0, 0, 0); e.acts.Idle?.play(); units.push(e); } }
-    for (const card of Object.keys(BUILD)) for (const t of [0, 1]) blds.push(takeBuilding({ card, team: t, x: 0, z: 0, id: -1 }));
+    for (const card of BUILDINGS) for (const t of [0, 1]) blds.push(takeBuilding({ card, team: t, x: 0, z: 0, id: -1 }));
     for (const k in shotInst) { shotInst[k].count = 1; shotInst[k].setMatrixAt(0, new THREE.Matrix4()); } trailInst.count = 1; shotBlobInst.count = 1; for (const k in decalInst) { decalInst[k].count = 1; decalInst[k].setMatrixAt(0, new THREE.Matrix4()); } statusInst.count = 1; statusInst.setMatrixAt(0, new THREE.Matrix4());
     shown.clear(); for (const card of Object.keys(CARDS)) { const look = drawn[card] ? 'drawn ' + card : CHAR[card]; if (CARDS[card].token || shown.has(look)) continue; if (look) shown.add(look); ghostFor(card).visible = true; }   // the other ghosts are made when first dragged: same programs and textures
     puffs(0, 0, 0, 2, 0.1); puffs(0, 0, 0, 2, 0.1, dustMat); puffs(0, 0, 0, 2, 0.1, smokeMat); puffs(0, 0, 0, 2, 0.1, P_FIRE);
     for (const c of ['#fff6b0', '#bfe6ff', '#d6c0ff', '#ffd080']) sparks(0, 0, 0, c, 6);
     starfallFx(0, 0, 1); blessingFx(0, 0, 1); coldsnapFx(0, 0, 1, 0.1); blastFx(0, 0, 1); syncZones({ zones: [{ id: -1, kind: 'fire', x: 0, z: 0, r: 1, t: 1 }, { id: -2, kind: 'ice', x: 0, z: 0, r: 1, t: 1 }] }, 0); for (const c of ['#6fe0ff', '#ffffff', '#b8ff9a', '#fff27a', '#5dff7a', ICY, LIFE]) ringFx(0, 0, 1, c); ringFx(0, 0, 1, '#ff5340'); ringFx(0, 0, 1, PAL.blue); ringFx(0, 0, 1, PAL.red); ringFx(0, 0, 1, '#ffe680'); ringFx(0, 0, 1, '#7aff8a');
     for (const ps of PARTS) ps.update(0.001);
-    placeTowers({ towers: [{ id: -9, team: 0, kind: 'side', x: 0, z: 0 }, { id: -8, team: 1, kind: 'castle', x: 0, z: 0 }] });
+    placeTowers({ towers: [[0, 'side'], [1, 'side'], [0, 'castle'], [1, 'castle'], [1, 'cannon'], [1, 'frost'], [1, 'garrison']].map(([team, kind], i) => ({ id: -9 - i, team, kind, x: 0, z: 0 })) });
+    const ruin = ruinOf(0, 0, 1, 0);
     zone.visible = true; drawZone({ towers: [], builds: [], relics: [[]] }, { id: 'knight' });
     camera.position.set(0, 30, 20); camera.lookAt(0, 0, 0); camera.aspect = 1; camera.updateProjectionMatrix();
     tl('pools'); renderer.setSize(64, 64, false); shadowsDirty(); renderer.compile(scene, camera); renderer.render(scene, camera); tl('compile');
-    // a burned tower's darker copy is made at the fall: compile it now too
-    for (const [, o] of towerObj) o.obj.traverse(x => { if (x.isMesh && !x.userData.outline && !x.userData.flag && !x.userData.pic) { x.material = (x.userData.orig || x.material).clone(); x.material.color.multiplyScalar(0.45); } });   // the ruin is the kit tower under the picture
-    renderer.render(scene, camera);
+    arena.remove(ruin);
     for (const e of units) { e.obj.visible = false; for (const a of Object.values(e.acts)) a.stop(); (unitPool.get(e.key) || unitPool.set(e.key, []).get(e.key)).push(e); }
     for (const e of blds) releaseBuilding(e);
     for (const k in shotInst) shotInst[k].count = 0; trailInst.count = 0; shotBlobInst.count = 0; for (const k in decalInst) decalInst[k].count = 0; statusInst.count = 0; shake = 0;

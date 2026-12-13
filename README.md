@@ -56,6 +56,12 @@ Balance is tuned with bots (`tools/balance.mjs` explains its three checks). The 
 `power` (health and damage of everything that side puts down).
 Third-party assets: `CREDITS.md`.
 
+## Drawn buildings
+
+Towers, castles, buildings and the march's defences are pictures in `public/assets/arena/` (a leaning plane each, sizes
+in `PICS`, `public/view.js`); a fallen tower leaves `ruin.webp` flat on the ground. The originals on #FF00FF stay outside
+the repository; `uv run tools/arena-pics.py <folder>` rebuilds them all.
+
 ## Drawn units
 
 A unit in `SPRITES` (`public/sprites.js`) is drawn on the arena from an atlas instead of its 3D model: 8 screen

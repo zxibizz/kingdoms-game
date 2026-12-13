@@ -8,6 +8,8 @@
 - Drawn units (knight, brute, gang, servant, shield, axe, battlemage, mender, prowler, marksman, lich,
   revenant, sieger, cloudmage — `public/assets/chars/<unit>.webp`): GPT Image 2
   (Codex `gpt-6.3-astra`). `?units=3d` brings back the KayKit models.
+- The arena's towers, castles, buildings and ruin (`public/assets/arena/`) — our own, drawn with GPT Image 2 (`image_gen`
+  in Codex).
 - The huntress (`public/assets/chars/huntress.glb`, the Crossbowwoman card) — our own figure, made with generative models
   through fal.ai: concept by Nano Banana 2, mesh and texture by TRELLIS.2, rig and clips by Meshy; packed by
   `tools/meshy-char/` (it carries three.js r170 `GLTFExporter.js`, MIT). Her crossbow is KayKit's `1H_Crossbow`.
