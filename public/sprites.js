@@ -7,14 +7,14 @@ export const LAYOUT = { cell: 128, cols: 16, rows: 8, foot: 121, stand: [0, 2], 
 // release: the column of the shot or the blow; stride: walk cycles per world unit; idle: seconds per standing cycle
 export const SPRITES = {
   archer: { size: 3, top: 4.15, release: 13, stride: 1.6, idle: 1.2 },
-  knight: { size: 2.39, top: 3.27, release: 13, stride: 2.4, idle: 1.2 },
-  brute: { size: 2.1, top: 3.12, release: 13, stride: 2.3, idle: 1.5 },
-  gang: { size: 2.49, top: 2.97, release: 13, stride: 2.9, idle: 1.0 },
-  servant: { size: 2.48, top: 2.91, release: 13, stride: 3.2, idle: 1.0 },
-  shield: { size: 2.34, top: 3.28, release: 13, stride: 2.2, idle: 1.4 },
-  axe: { size: 2.2, top: 3.12, release: 13, stride: 2.4, idle: 1.2 },
-  battlemage: { size: 2.19, top: 3.03, release: 13, stride: 2.6, idle: 1.2 },
-  mender: { size: 2.19, top: 3.03, release: 13, stride: 2.9, idle: 1.4 },
+  knight: { size: 3.27, top: 4.48, release: 13, stride: 1.75, idle: 1.2 },
+  brute: { size: 2.88, top: 4.27, release: 13, stride: 1.68, idle: 1.5 },
+  gang: { size: 3.41, top: 4.07, release: 13, stride: 2.12, idle: 1.0 },
+  servant: { size: 3.40, top: 3.99, release: 13, stride: 2.34, idle: 1.0 },
+  shield: { size: 3.21, top: 4.49, release: 13, stride: 1.61, idle: 1.4 },
+  axe: { size: 3.01, top: 4.27, release: 13, stride: 1.75, idle: 1.2 },
+  battlemage: { size: 3.00, top: 4.15, release: 13, stride: 1.90, idle: 1.2 },
+  mender: { size: 3.00, top: 4.15, release: 13, stride: 2.12, idle: 1.4 },
 };
 
 export const atlasUrl = card => `assets/chars/${card}.webp`;
