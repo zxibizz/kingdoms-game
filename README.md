@@ -9,7 +9,7 @@ A card battle on a 3D arena: build your deck run by run, no ads, works offline.
     evolutions each takes at level 3, the seals; `ai.js` — the computer opponent; `run.js` — the run (4 stages ×
     3 fights, rewards «1 of 3», deck of 8, relics, skips, the Foundation, stakes); `sim.js` — whole fights and runs
     with the AI on both sides (tests and balance);
-  - `view.js` — the 3D arena (three.js, KayKit models, toon shading); `client.js` + `index.html` — screens and input;
+  - `view.js` — the 3D arena (three.js, KayKit models, toon shading); `sprites.js` — the drawn units (see «Drawn units»); `client.js` + `index.html` — screens and input;
   - `lang.js` and `lang/<code>.js` — the game's words in 13 languages; `hubnav.js` — "back" inside the games hub;
   - `assets/` — KayKit CC0 models (characters stripped of unused clips by `tools/strip-glb.mjs`), `assets/cards/` —
     the card pictures (hand-painted, see «Card pictures»), `vendor/` — three.js;
@@ -53,6 +53,19 @@ Balance is tuned with bots (`tools/balance.mjs` explains its three checks). The 
 `STAGES` (`run.js`): tower health `hp`, reaction `skill`, card level `lvl` and, where a level is too big a step,
 `power` (health and damage of everything that side puts down).
 Third-party assets: `CREDITS.md`.
+
+## Drawn units
+
+A unit in `SPRITES` (`public/sprites.js`) is drawn on the arena from an atlas instead of its 3D model: 8 screen
+directions, each with 16 frames (2 standing, 8 walking, 6 attacking; the 14th is the shot or the blow). To add one:
+
+1. Raw sheets `d0.png` … `d7.png` in a folder outside the repository: 1024×1024, a 4×4 grid on #FF00FF, one sheet per
+   direction (d0 toward the camera, d2 right, d4 away, d6 left). The team colour is blue: the second side gets it in red.
+2. `uv run tools/sprite-atlas.py <folder> public/assets/chars/<card>.webp` — it reports frames cut by a cell's edge.
+3. A line in `SPRITES`, then `node tools/release.mjs --assets`.
+
+`public/sketch/sprites.html?unit=<card>` shows every direction and animation. `?units=3d` turns all drawn units back
+into models, `?<card>=3d` one of them; a unit whose atlas fails to load stays a model too.
 
 ## Card pictures
 

@@ -4,7 +4,6 @@ const VERSION = '0.8.3';
 const ASSETS = [
   './',
   'ai.js',
-  'archer.js',
   'assets/arena/castle_blue.webp',
   'assets/arena/castle_red.webp',
   'assets/arena/grass.webp',
@@ -166,7 +165,9 @@ const ASSETS = [
   'sketch/flows/index.html',
   'sketch/index.html',
   'sketch/merge/index.html',
+  'sketch/sprites.html',
   'sketch/swarm/index.html',
+  'sprites.js',
   'vendor/jsm/loaders/GLTFLoader.js',
   'vendor/jsm/utils/BufferGeometryUtils.js',
   'vendor/jsm/utils/SkeletonUtils.js',

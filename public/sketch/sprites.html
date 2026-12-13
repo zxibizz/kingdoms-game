@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drawn units</title>
+<style>
+  body { margin: 0; background: #1d2317; color: #fff; font: 14px system-ui, sans-serif; }
+  header { display: flex; gap: 6px; padding: 6px 8px; align-items: center; flex-wrap: wrap; }
+  select, button { font: inherit; padding: 4px 10px; border: 0; border-radius: 8px; background: #3d4a2e; color: #fff; }
+  canvas { display: block; margin: 0 auto; }
+</style>
+</head>
+<body>
+<header>
+  <select id="unit"></select>
+  <button id="speed">×1</button>
+  <button id="team">blue</button>
+  <span>stand · walk · attack</span>
+</header>
+<canvas id="stage"></canvas>
+<script type="module">
+// Every direction of a drawn unit: standing, walking and attacking in a loop, on the arena's grass, with the same
+// frames and timing as the fight. ?unit=<card>; ?at=<seconds> freezes the loop at that moment.
+import { LAYOUT, SPRITES, atlasUrl, recolor, columnOf } from '../sprites.js';
+
+const query = new URLSearchParams(location.search), at = query.get('at');
+const unit = SPRITES[query.get('unit')] ? query.get('unit') : Object.keys(SPRITES)[0], spec = SPRITES[unit];
+const select = document.getElementById('unit');
+for (const c of Object.keys(SPRITES)) select.add(new Option(c, c, false, c === unit));
+select.onchange = () => { query.set('unit', select.value); location.search = query; };
+let speed = 1, team = 0, t = 0, last = performance.now();
+document.getElementById('speed').onclick = e => { speed = speed === 1 ? 0.25 : 1; e.target.textContent = `×${speed}`; };
+document.getElementById('team').onclick = e => { team = 1 - team; e.target.textContent = team ? 'red' : 'blue'; };
+
+const load = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error(src)); i.src = src; });
+const [atlas, grass] = await Promise.all([load('../' + atlasUrl(unit)), load('../assets/arena/grass.webp')]);
+const atlases = [atlas, recolor(atlas)];
+
+const SIZE = Math.min(120, Math.floor((innerWidth - 36) / 3), Math.max(80, Math.floor((innerHeight - 50) / LAYOUT.rows)));
+const LABEL = 30, W = LABEL + SIZE * 3, H = SIZE * LAYOUT.rows, dpr = devicePixelRatio || 1;
+const canvas = document.getElementById('stage'), ctx = canvas.getContext('2d');
+canvas.width = W * dpr; canvas.height = H * dpr; canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+const turf = ctx.createPattern(grass, 'repeat');
+turf.setTransform(new DOMMatrix().scale(256 / grass.width));
+
+const LEAD = 0.36, AFTER = 0.3, ATTACK = 1.2;   // the aim, the frames after the shot, and the loop with its pause
+function frames(time) {
+  const k = time % ATTACK, base = { attacking: 0, after: AFTER, stride: (time * 2) % 1, clock: time };
+  const shot = k >= LEAD && k < LEAD + AFTER;
+  return [
+    columnOf(spec, base, { aim: null, walking: false }),
+    columnOf(spec, base, { aim: null, walking: true }),
+    columnOf(spec, shot ? { ...base, attacking: LEAD + AFTER - k } : base, { aim: k < LEAD ? k / LEAD : null, walking: false }),
+  ];
+}
+
+function draw(now) {
+  t = at === null ? t + Math.min(0.1, (now - last) / 1000) * speed : +at; last = now;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = turf; ctx.fillRect(0, 0, W, H);
+  const cols = frames(t), c = LAYOUT.cell, foot = SIZE * LAYOUT.foot / c;
+  for (let row = 0; row < LAYOUT.rows; row++) {
+    const y = row * SIZE;
+    ctx.fillStyle = '#fff'; ctx.font = '12px system-ui'; ctx.fillText('d' + row, 6, y + SIZE / 2);
+    cols.forEach((col, i) => {
+      const x = LABEL + i * SIZE;
+      ctx.fillStyle = '#0005'; ctx.beginPath(); ctx.ellipse(x + SIZE / 2, y + foot, SIZE * 0.22, SIZE * 0.07, 0, 0, 7); ctx.fill();
+      ctx.drawImage(atlases[team], col * c, row * c, c, c, x, y, SIZE, SIZE);
+    });
+  }
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>

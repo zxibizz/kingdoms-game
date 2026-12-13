@@ -16,7 +16,7 @@
 // impact frame lands on the sim's hit (it reads the unit's cooldown), units drop in when deployed, flash when hit,
 // die with a fall, a sink and a puff; towers recoil when they shoot, smoke when hurt and crumble with dust and a
 // camera shake; shots fly with trails and land with sparks; spells fall from the sky.
-import { archerArt, animateArcher, ARCHER_SIZE } from './archer.js';
+import { SPRITES, spriteCards, loadSprites, resetSprite, animateSprite, fallSprite } from './sprites.js';
 import * as THREE from 'three';
 import { GLTFLoader } from './vendor/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from './vendor/jsm/utils/SkeletonUtils.js';
@@ -148,8 +148,8 @@ export async function createView(host, { onProgress } = {}) {
 
   // ---------- loading ----------
   const loader = new GLTFLoader(); const gl = {};
-  const sprites = new URLSearchParams(location.search).get('archer') === '3d' ? null : await archerArt().catch(err => { console.warn('Archer atlas unavailable, using 3D', err); return null; });
-  const charFiles = [...new Set(Object.values(CHAR))].filter(f => !sprites || f !== 'huntress').map(f => `chars/${f}.glb`);
+  const drawn = await loadSprites(THREE, spriteCards(new URLSearchParams(location.search)));   // the units drawn as sprites
+  const charFiles = [...new Set(Object.entries(CHAR).filter(([card]) => !drawn[card]).map(([, f]) => f))].map(f => `chars/${f}.glb`);
   const kit = ['building_tower_A_blue', 'building_tower_A_red', 'building_castle_blue', 'building_castle_red', 'building_tower_catapult_blue', 'building_tower_catapult_red', 'building_tower_B_blue', 'building_tower_B_red', 'building_barracks_blue', 'building_barracks_red', 'building_bridge_B', 'rock_single_A', 'cloud_small', 'waterlily_B', 'barrel', 'crate_A_big', 'sack', 'building_home_A_yellow', 'building_home_B_yellow', 'building_home_B_red', 'building_home_A_green', 'building_well_yellow', 'building_grain', 'building_windmill_yellow', 'trees_A_large', 'trees_B_large'].map(n => `kit/${n}.gltf`);
   const held = [...new Set(Object.values(HOLD).flat().map(h => h[0]))].map(n => `skel/${n}.gltf`);
   const all = ['chars/anims.glb', ...charFiles, ...held, ...kit]; let done = 0;
@@ -222,7 +222,7 @@ export async function createView(host, { onProgress } = {}) {
   // the red side's figure is the blue one with the other colours: the same geometry (and outline), another texture
   const charTemplates = {};
   for (const card of Object.keys(CHAR)) {
-    if (sprites && card === 'archer') continue;
+    if (drawn[card]) continue;
     const own = OWN[CHAR[card]], blue = charTemplates[card + ':blue'] = (own ? ownCharacter : mergedCharacter)(card, 'blue'), red = charTemplates[card + ':red'] = SkeletonUtils.clone(blue);
     red.traverse(o => { if (o.name === 'body') o.material = toon(skins.get(card), own ? 'ownred' : 'red'); if (o.name === 'held') o.material = toon(heldMat.get(card), 'red'); });
   }
@@ -390,9 +390,9 @@ export async function createView(host, { onProgress } = {}) {
   const LOOK = { ice: [new THREE.Color('#8fd0ff'), new THREE.Color(0.1, 0.3, 0.55)], chill: [new THREE.Color('#c4dcff'), new THREE.Color(0, 0.1, 0.32)], dark: [new THREE.Color('#55556a'), new THREE.Color(0, 0, 0)], burn: [new THREE.Color('#ffd0a0'), new THREE.Color(0.42, 0.14, 0)] };
   const unitPool = new Map();
   function newUnitEntity(card, teamIdx) {
-    const sprite = !!sprites && card === 'archer';
+    const sprite = drawn[card] ? SPRITES[card] : null;
     let body, model;
-    if (sprite) ({ model, body } = sprites(teamIdx));
+    if (sprite) ({ model, body } = drawn[card](teamIdx));
     else {
       model = SkeletonUtils.clone(charTemplates[card + ':' + (teamIdx === 0 ? 'blue' : 'red')]);
       model.traverse(o => { if (o.isSkinnedMesh) { o.frustumCulled = false; if (o.name === 'body') body = o; } });
@@ -404,7 +404,7 @@ export async function createView(host, { onProgress } = {}) {
     if (CARDS[card].air) { cloud = kitObj('cloud_small', { outline: 0.03, shadow: false }); cloud.scale.setScalar(0.42 * US); cloud.position.y = 1.2 * US; g.add(cloud); }
     const unit = { kind: 'unit', key: card + ':' + teamIdx, card, team: teamIdx, obj: g, model, body, blob, cloud, sprite, acts: {}, air: !!cloud, base: new THREE.Color(TINT[card] || '#ffffff'), glow: GLOW[card] || 0, em: new THREE.Color(0) };
     g.visible = false; arena.add(g);
-    if (sprite) return unit;
+    if (sprite) { resetSprite(unit, teamIdx ? 0 : Math.PI); return unit; }
     const mixer = unit.mixer = new THREE.AnimationMixer(model), acts = unit.acts;
     for (const n of ['Idle', 'Running_A', 'Walking_A', ATTACK[card][0], 'Death_A', ...(CARDS[card].revives ? ['Death_C_Skeletons', 'Death_C_Skeletons_Resurrect'] : [])]) acts[n] = mixer.clipAction(OWN[CHAR[card]] ? gl[`chars/${CHAR[card]}.glb`].animations.find(c => c.name === n) : clip(n));
     for (const n of ['Death_C_Skeletons', 'Death_C_Skeletons_Resurrect']) if (acts[n]) { acts[n].setLoop(THREE.LoopOnce, 1); acts[n].clampWhenFinished = true; }
@@ -421,10 +421,9 @@ export async function createView(host, { onProgress } = {}) {
     e.obj.visible = true; e.obj.scale.setScalar(1); e.em.setScalar(e.glow); e.body.material.emissive.copy(e.em); e.body.material.color.copy(e.base); e.tint = ''; e.downOn = false; e.fxT = 0;
     for (const a of Object.values(e.acts)) a.stop();
     if (!e.sprite) for (const n of ['Idle', 'Running_A', 'Walking_A']) { e.acts[n].reset().play(); e.acts[n].setEffectiveWeight(n === 'Idle' ? 1 : 0); }
-    if (e.sprite) {
-      e.stride = 0; e.body.material.rotation = 0; e.body.scale.setScalar(ARCHER_SIZE); e.body.position.y = 0;
-    } else e.mixer.update(Math.random() * 0.5);
-    Object.assign(e, { id: u.id, x: u.x, z: u.z, px: u.x, pz: u.z, rx: u.x, rz: u.z, rface: u.face, hp: u.hp, flash: 0, deploy: 0.45, die: 0, attacking: 0, cycleCd: 9, atkT: u.atkT, loco: 0, stunT: 0, lastSp: 0, poofed: false, u, top: (e.sprite ? 4.15 : 1.75) * s + (e.air ? 1.62 * US : 0) });
+    if (e.sprite) resetSprite(e, u.face);
+    else e.mixer.update(Math.random() * 0.5);
+    Object.assign(e, { id: u.id, x: u.x, z: u.z, px: u.x, pz: u.z, rx: u.x, rz: u.z, rface: u.face, hp: u.hp, flash: 0, deploy: 0.45, die: 0, attacking: 0, cycleCd: 9, atkT: u.atkT, loco: 0, stunT: 0, lastSp: 0, poofed: false, u, top: (e.sprite ? e.sprite.top : 1.75) * s + (e.air ? 1.62 * US : 0) });
     return e;
   }
   function animateModel(e, u, dt) {
@@ -683,9 +682,7 @@ export async function createView(host, { onProgress } = {}) {
       if (u.hp < e.hp - 0.5) e.flash = 0.12;
       e.hp = u.hp; e.u = u;
       if (e.flash > 0) { e.flash -= dt; const f = Math.max(0, e.flash / 0.12) * 0.9, m = e.em; e.body.material.emissive.setRGB(Math.max(m.r, f), Math.max(m.g, f), Math.max(m.b, f)); }
-      if (e.sprite) {
-        animateArcher(e, u, dt);
-      } else animateModel(e, u, dt);
+      (e.sprite ? animateSprite : animateModel)(e, u, dt);
       // stun: a frozen pose and stars round the head
       status(e, u, dt, y);
       if (u.stun > 0 && !(u.frozen > 0) && now - e.stunT > 0.35) { e.stunT = now; P_STAR.add({ x: e.rx, y: y + e.top + 0.1, z: e.rz, size: 0.6, color: '#ffe680', shrink: false, life: 0.35, orbit: { cx: e.rx, cz: e.rz, r: 0.18 }, spin: 6 }); }
@@ -715,11 +712,8 @@ export async function createView(host, { onProgress } = {}) {
     }
     for (let i = dying.length - 1; i >= 0; i--) {
       const e = dying[i]; e.die -= dt;
-      if (e.sprite) {
-        const fall = Math.min(1, (1 - e.die) * 2.5);
-        e.body.material.rotation = fall * 1.4;
-        e.body.scale.y = ARCHER_SIZE * (1 - fall * 0.45);
-      } else e.mixer.update(dt);
+      if (e.sprite) fallSprite(e, Math.min(1, (1 - e.die) * 2.5));
+      else e.mixer.update(dt);
       if (e.die < 0.35) { e.obj.position.y -= dt * 1.2; if (!e.poofed) { e.poofed = true; puffs(e.obj.position.x, e.obj.position.y + 0.2, e.obj.position.z, 5, 0.14, puffMat, 0.25, 0.6, 0.6); } }
       if (e.die <= 0) { releaseUnit(e); dying.splice(i, 1); }
     }
@@ -822,6 +816,12 @@ export async function createView(host, { onProgress } = {}) {
   // A revenant between its lives: falls apart, lies, then pulls itself together — on the same model (the sim keeps the
   // unit, `down` counts the seconds left). Returns true while the usual animation must not run.
   function downed(e, u, dt, y) {
+    if (e.sprite) {   // a drawn unit lies down and gets up again
+      e.hp = u.hp; e.u = u; e.downOn = u.down > 0;
+      fallSprite(e, Math.max(0, Math.min(1, (DOWN_TIME - u.down) / (DOWN_TIME * 0.4), u.down / (DOWN_TIME * 0.6))));
+      if (!e.downOn) e.attacking = 0;
+      return e.downOn;
+    }
     const fall = e.acts.Death_C_Skeletons, up = e.acts.Death_C_Skeletons_Resurrect, T1 = DOWN_TIME * 0.4;
     if (u.down > 0 && !e.downOn) { e.downOn = 1; for (const a of Object.values(e.acts)) a.stop(); fall.reset(); fall.timeScale = fall.getClip().duration / T1; fall.setEffectiveWeight(1); fall.play(); e.em.setScalar(e.glow); e.body.material.emissive.copy(e.em); e.body.material.color.copy(e.base); e.tint = ''; }
     if (e.downOn === 1 && u.down <= DOWN_TIME - T1) { e.downOn = 2; fall.stop(); up.reset(); up.timeScale = up.getClip().duration / (DOWN_TIME - T1); up.setEffectiveWeight(1); up.play(); }
@@ -856,10 +856,10 @@ export async function createView(host, { onProgress } = {}) {
   {
     const units = [], blds = [], shots = [];
     const shown = new Set();   // one figure of every model file and side is drawn here (its texture goes to the GPU); units are made per fight (prepare)
-    for (const card of Object.keys(CHAR)) { if (shown.has(CHAR[card])) continue; shown.add(CHAR[card]); for (const t of [0, 1]) { const e = newUnitEntity(card, t); e.obj.visible = true; e.obj.position.set(0, 0, 0); e.acts.Idle?.play(); units.push(e); } }
+    for (const card of Object.keys(CHAR)) { const look = drawn[card] ? card : CHAR[card]; if (shown.has(look)) continue; shown.add(look); for (const t of [0, 1]) { const e = newUnitEntity(card, t); e.obj.visible = true; e.obj.position.set(0, 0, 0); e.acts.Idle?.play(); units.push(e); } }
     for (const card of Object.keys(BUILD)) for (const t of [0, 1]) blds.push(takeBuilding({ card, team: t, x: 0, z: 0, id: -1 }));
     for (const k in shotInst) { shotInst[k].count = 1; shotInst[k].setMatrixAt(0, new THREE.Matrix4()); } trailInst.count = 1; shotBlobInst.count = 1; for (const k in decalInst) { decalInst[k].count = 1; decalInst[k].setMatrixAt(0, new THREE.Matrix4()); } statusInst.count = 1; statusInst.setMatrixAt(0, new THREE.Matrix4());
-    shown.clear(); for (const card of Object.keys(CARDS)) { if (CARDS[card].token || shown.has(CHAR[card])) continue; if (CHAR[card]) shown.add(CHAR[card]); ghostFor(card).visible = true; }   // the other ghosts are made when first dragged: same programs and textures
+    shown.clear(); for (const card of Object.keys(CARDS)) { const look = drawn[card] ? card : CHAR[card]; if (CARDS[card].token || shown.has(look)) continue; if (look) shown.add(look); ghostFor(card).visible = true; }   // the other ghosts are made when first dragged: same programs and textures
     puffs(0, 0, 0, 2, 0.1); puffs(0, 0, 0, 2, 0.1, dustMat); puffs(0, 0, 0, 2, 0.1, smokeMat); puffs(0, 0, 0, 2, 0.1, P_FIRE);
     for (const c of ['#fff6b0', '#bfe6ff', '#d6c0ff', '#ffd080']) sparks(0, 0, 0, c, 6);
     starfallFx(0, 0, 1); blessingFx(0, 0, 1); coldsnapFx(0, 0, 1, 0.1); blastFx(0, 0, 1); syncZones({ zones: [{ id: -1, kind: 'fire', x: 0, z: 0, r: 1, t: 1 }, { id: -2, kind: 'ice', x: 0, z: 0, r: 1, t: 1 }] }, 0); for (const c of ['#6fe0ff', '#ffffff', '#b8ff9a', '#fff27a', '#5dff7a', ICY, LIFE]) ringFx(0, 0, 1, c); ringFx(0, 0, 1, '#ff5340'); ringFx(0, 0, 1, PAL.blue); ringFx(0, 0, 1, PAL.red); ringFx(0, 0, 1, '#ffe680'); ringFx(0, 0, 1, '#7aff8a');

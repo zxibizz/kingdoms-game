@@ -1,0 +1,124 @@
+// The drawn units: one atlas per unit (tools/sprite-atlas.py) with a row per screen direction and a column per frame.
+// No imports: view.js passes three.js in, and sketch/sprites.html draws the same frames on a 2D canvas.
+
+export const LAYOUT = { cell: 128, cols: 16, rows: 8, foot: 121, stand: [0, 2], walk: [2, 8], attack: [10, 6] };   // [first column, count]
+
+// size: the cell's side in world units before the unit's scale; top: the health bar's height, before the same scale;
+// release: the column of the shot or the blow; stride: walk cycles per world unit; idle: seconds per standing cycle
+export const SPRITES = {
+  archer: { size: 3, top: 4.15, release: 13, stride: 1.6, idle: 1.2 },
+};
+
+export const atlasUrl = card => `assets/chars/${card}.webp`;
+// ?units=3d: every unit as a 3D model; ?<card>=3d: that one
+export const spriteCards = query => query.get('units') === '3d' ? [] : Object.keys(SPRITES).filter(c => query.get(c) !== '3d');
+
+// Blue is the team colour of every unit: the second side's atlas turns it red, everything else stays.
+export function recolor(image) {
+  const canvas = document.createElement('canvas');
+  canvas.width = image.width; canvas.height = image.height;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(image, 0, 0);
+  const data = ctx.getImageData(0, 0, canvas.width, canvas.height), p = data.data;
+  for (let i = 0; i < p.length; i += 4) {
+    const r = p[i], g = p[i + 1], b = p[i + 2];
+    if (b <= r || b <= g) continue;
+    const min = Math.min(r, g), d = b - min;
+    if (d < b * 0.35) continue;                        // greys and dark outlines
+    const hue = 240 + 60 * (r - g) / d;
+    if (hue < 200 || hue > 250) continue;
+    p[i] = b; p[i + 1] = min; p[i + 2] = min;          // the same lightness and saturation, hue 0
+  }
+  ctx.putImageData(data, 0, 0);
+  return canvas;
+}
+
+// The atlas row for a facing angle (0: down the screen, π/2: right). `prev` holds on a little past the border, so a
+// unit walking between two directions does not flicker.
+export function rowOf(angle, prev = null) {
+  const a = angle * 4 / Math.PI;
+  if (prev !== null) {
+    const d = a - prev;
+    if (Math.abs(d - 8 * Math.round(d / 8)) < 0.62) return prev;
+  }
+  return Math.round(a) & 7;
+}
+
+// The column for a unit's state: after the shot, then aiming up to it, then walking, else standing.
+// anim: { attacking, after (seconds left and in all after the shot), stride (0..1), clock (seconds) }
+export function columnOf(spec, anim, { aim, walking }) {
+  const [a0, an] = LAYOUT.attack, step = (k, n) => Math.min(n - 1, Math.max(0, Math.floor(k * n)));
+  if (anim.attacking > 0) return spec.release + step(1 - anim.attacking / anim.after, a0 + an - spec.release);
+  if (aim !== null) return a0 + step(aim, spec.release - a0);
+  if (walking) return LAYOUT.walk[0] + step(anim.stride, LAYOUT.walk[1]);
+  return LAYOUT.stand[0] + Math.floor(anim.clock / spec.idle * LAYOUT.stand[1]) % LAYOUT.stand[1];
+}
+
+function setFrame(body, row, col) {
+  const map = body.material.map;
+  map.offset.set(col / LAYOUT.cols, (LAYOUT.rows - 1 - row) / LAYOUT.rows);
+}
+
+async function unitArt(THREE, card) {
+  const spec = SPRITES[card];
+  const blue = await new THREE.TextureLoader().loadAsync(atlasUrl(card));
+  const maps = [blue, new THREE.CanvasTexture(recolor(blue.image))];
+  for (const map of maps) { map.colorSpace = THREE.SRGBColorSpace; map.repeat.set(1 / LAYOUT.cols, 1 / LAYOUT.rows); }
+  return team => {
+    // Clones share the GPU image; only the UV transform is per actor.
+    const mat = new THREE.SpriteMaterial({ map: maps[team].clone(), alphaTest: 0.22, transparent: false });
+    mat.emissive = new THREE.Color(0);
+    mat.onBeforeCompile = shader => {
+      // Clear the raised bridge lip at the end of the ramp. Only bias depth,
+      // keeping the foot pixel on the unit's projected ground position.
+      shader.vertexShader = shader.vertexShader.replace('#include <logdepthbuf_vertex>',
+        'vec4 nearer = projectionMatrix * (mvPosition + vec4(0.,0.,0.48,0.)); gl_Position.z = nearer.z * gl_Position.w / nearer.w;\n#include <logdepthbuf_vertex>');
+      shader.uniforms.flash = { value: mat.emissive };
+      shader.fragmentShader = 'uniform vec3 flash;\n' + shader.fragmentShader.replace(
+        '#include <opaque_fragment>', 'outgoingLight += flash;\n#include <opaque_fragment>');
+    };
+    const body = new THREE.Sprite(mat);
+    body.center.set(0.5, (LAYOUT.cell - LAYOUT.foot) / LAYOUT.cell);
+    body.scale.setScalar(spec.size);
+    const model = new THREE.Group();
+    model.add(body);
+    return { model, body };
+  };
+}
+
+// card → make(team) for every atlas that loaded; a unit without one stays a 3D model
+export async function loadSprites(THREE, cards) {
+  const made = {};
+  await Promise.all(cards.map(async card => {
+    try { made[card] = await unitArt(THREE, card); }
+    catch (err) { console.warn(`No atlas for ${card}, using 3D`, err); }
+  }));
+  return made;
+}
+
+// 0: standing, 1: fallen (the death, and a unit that is down before it rises)
+export function fallSprite(e, k) {
+  e.body.material.rotation = k * 1.4;
+  e.body.scale.y = e.sprite.size * (1 - k * 0.45);
+}
+
+// a new or reused figure, standing and facing `angle`
+export function resetSprite(e, angle) {
+  Object.assign(e, { row: rowOf(angle), stride: 0, clock: Math.random() * e.sprite.idle, attacking: 0, after: 0 });
+  fallSprite(e, 0);
+  setFrame(e.body, e.row, LAYOUT.stand[0]);
+}
+
+export function animateSprite(e, u, dt) {
+  if (u.stun > 0) return;
+  const spec = e.sprite, rate = u.rateNow || u.rate, lead = Math.min(0.36, rate * 0.5);
+  if (u.atkT !== e.atkT) e.attacking = e.after = Math.min(0.3, rate * 0.4);
+  e.atkT = u.atkT;
+  const walking = u.state === 'move' && e.lastSp > 0.05;
+  if (walking) e.stride = (e.stride + dt * e.lastSp * spec.stride) % 1;
+  e.clock += dt;
+  const aim = u.state === 'attack' && u.cd <= lead ? 1 - u.cd / lead : null;
+  e.row = rowOf(e.rface, e.row);
+  setFrame(e.body, e.row, columnOf(spec, e, { aim, walking }));
+  e.attacking = Math.max(0, e.attacking - dt);
+}
