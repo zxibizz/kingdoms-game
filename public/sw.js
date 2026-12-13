@@ -34,6 +34,7 @@ const ASSETS = [
   'assets/chars/archer.webp',
   'assets/chars/axe.webp',
   'assets/chars/barbarian.glb',
+  'assets/chars/battlemage.webp',
   'assets/chars/brute.webp',
   'assets/chars/gang.webp',
   'assets/chars/huntress.glb',

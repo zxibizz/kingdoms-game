@@ -62,11 +62,12 @@ directions, each with 16 frames (2 standing, 8 walking, 6 attacking; the 14th is
 1. Raw sheets `d0.png` … `d7.png` in a folder outside the repository: 1024×1024, a 4×4 grid on #FF00FF, one sheet per
    direction (d0 toward the camera, d2 right, d4 away, d6 left). The team colour is blue: the second side gets it in red.
 2. `uv run tools/sprite-atlas.py <folder> public/assets/chars/<card>.webp` — it reports frames cut by a cell's edge.
+   `--strict-key` for a unit drawn in a purple close to #FF00FF (the battlemage).
 3. A line in `SPRITES`, then `node tools/release.mjs --assets`. `size` makes the figure as tall on the screen as the
    unit's 3D model (compare with `?units=3d`).
 
 Drawn so far: the archer, the knight, the brute, the gang (its three share one atlas), the servant, the shield bearer,
-the axe thrower and the mender (its attack frames also play on a healing pulse). Each atlas is one texture per team on the GPU; a unit picks its frame with a uniform of its own
+the axe thrower, the battlemage and the mender (its attack frames also play on a healing pulse). Each atlas is one texture per team on the GPU; a unit picks its frame with a uniform of its own
 material.
 
 `public/sketch/sprites.html?unit=<card>` shows every direction and animation. `?units=3d` turns all drawn units back

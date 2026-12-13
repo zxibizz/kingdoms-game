@@ -13,6 +13,7 @@ export const SPRITES = {
   servant: { size: 2.48, top: 2.91, release: 13, stride: 3.2, idle: 1.0 },
   shield: { size: 2.34, top: 3.28, release: 13, stride: 2.2, idle: 1.4 },
   axe: { size: 2.2, top: 3.12, release: 13, stride: 2.4, idle: 1.2 },
+  battlemage: { size: 2.19, top: 3.03, release: 13, stride: 2.6, idle: 1.2 },
   mender: { size: 2.19, top: 3.03, release: 13, stride: 2.9, idle: 1.4 },
 };
 
