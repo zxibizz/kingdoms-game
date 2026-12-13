@@ -21,7 +21,8 @@ export const atlasUrl = card => `assets/chars/${card}.webp`;
 // ?units=3d: every unit as a 3D model; ?<card>=3d: that one
 export const spriteCards = query => query.get('units') === '3d' ? [] : Object.keys(SPRITES).filter(c => query.get(c) !== '3d');
 
-// Blue is the team colour of every unit: the second side's atlas turns it red, everything else stays.
+// Blue is the team colour of every unit: the second side sees it red, everything else stays. The preview page repaints
+// the atlas with recolor(); the arena does the same in the shader (RED_TEAM), so a unit has one texture for both sides.
 export function recolor(image) {
   const canvas = document.createElement('canvas');
   canvas.width = image.width; canvas.height = image.height;
@@ -40,6 +41,20 @@ export function recolor(image) {
   ctx.putImageData(data, 0, 0);
   return canvas;
 }
+
+const RED_TEAM = `
+vec3 toSrgb(vec3 c) { return mix(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, c * 12.92, vec3(lessThanEqual(c, vec3(0.0031308)))); }
+vec3 toLinear(vec3 c) { return mix(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, vec3(lessThanEqual(c, vec3(0.04045)))); }
+vec3 redTeam(vec3 linear) {
+  vec3 c = toSrgb(linear);
+  if (c.b <= c.r || c.b <= c.g) return linear;
+  float low = min(c.r, c.g), d = c.b - low;
+  if (d < c.b * 0.35) return linear;
+  float hue = 240.0 + 60.0 * (c.r - c.g) / d;
+  if (hue < 200.0 || hue > 250.0) return linear;
+  return toLinear(vec3(c.b, low, low));
+}
+`;
 
 // The atlas row for a facing angle (0: down the screen, π/2: right). `prev` holds on a little past the border, so a
 // unit walking between two directions does not flicker.
@@ -69,11 +84,11 @@ function setFrame(body, row, col) {
 
 async function unitArt(THREE, card) {
   const spec = SPRITES[card];
-  const blue = await new THREE.TextureLoader().loadAsync(atlasUrl(card));
-  const maps = [blue, new THREE.CanvasTexture(recolor(blue.image))];
-  for (const map of maps) { map.colorSpace = THREE.SRGBColorSpace; map.repeat.set(1 / LAYOUT.cols, 1 / LAYOUT.rows); }
+  const map = await new THREE.TextureLoader().loadAsync(atlasUrl(card));
+  map.colorSpace = THREE.SRGBColorSpace; map.repeat.set(1 / LAYOUT.cols, 1 / LAYOUT.rows);
+  map.generateMipmaps = false; map.minFilter = THREE.LinearFilter;   // a cell is drawn near its own size: no mipmaps, a quarter less memory
   return team => {
-    const mat = new THREE.SpriteMaterial({ map: maps[team], alphaTest: 0.22, transparent: false });
+    const mat = new THREE.SpriteMaterial({ map, alphaTest: 0.22, transparent: false });
     mat.emissive = new THREE.Color(0);
     mat.userData.frame = new THREE.Vector2();
     mat.onBeforeCompile = shader => {
@@ -84,8 +99,10 @@ async function unitArt(THREE, card) {
       shader.uniforms.flash = { value: mat.emissive };
       shader.uniforms.frame = { value: mat.userData.frame };
       shader.vertexShader = 'uniform vec2 frame;\n' + shader.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv += frame;');
-      shader.fragmentShader = 'uniform vec3 flash;\n' + shader.fragmentShader.replace(
-        '#include <opaque_fragment>', 'outgoingLight += flash;\n#include <opaque_fragment>');
+      shader.uniforms.red = { value: team };
+      shader.fragmentShader = 'uniform vec3 flash;\nuniform float red;\n' + RED_TEAM + shader.fragmentShader
+        .replace('#include <map_fragment>', 'vec4 texel = texture2D(map, vMapUv);\nif (red > 0.5) texel.rgb = redTeam(texel.rgb);\ndiffuseColor *= texel;')
+        .replace('#include <opaque_fragment>', 'outgoingLight += flash;\n#include <opaque_fragment>');
     };
     const body = new THREE.Sprite(mat);
     body.center.set(0.5, (LAYOUT.cell - LAYOUT.foot) / LAYOUT.cell);

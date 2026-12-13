@@ -68,8 +68,8 @@ directions, each with 16 frames (2 standing, 8 walking, 6 attacking; the 14th is
    the unit's 3D model (the archer's scale; compare with `?units=3d`), `top` = figure height in atlas px × `size` / 128 × 1.77.
 
 Drawn so far: the archer, the knight, the brute, the gang (its three share one atlas), the servant, the shield bearer,
-the axe thrower, the battlemage and the mender (its attack frames also play on a healing pulse). Each atlas is one texture per team on the GPU; a unit picks its frame with a uniform of its own
-material.
+the axe thrower, the battlemage and the mender (its attack frames also play on a healing pulse). Each atlas is one texture on the GPU, without mipmaps (8 MiB); a unit picks its frame with a
+uniform of its own material, and the shader turns the second side's blue red.
 
 `public/sketch/sprites.html?unit=<card>` shows every direction and animation. `?units=3d` turns all drawn units back
 into models, `?<card>=3d` one of them; a unit whose atlas fails to load stays a model too.
