@@ -1,9 +1,10 @@
 // The offline cache of the game; the logic is in kit/sw-core.js. tools/release.mjs writes VERSION and ASSETS: run it
 // for every release (`node tools/release.mjs X.Y.Z`) and after adding or removing a file (`--assets`).
-const VERSION = '0.8.2';
+const VERSION = '0.8.3';
 const ASSETS = [
   './',
   'ai.js',
+  'archer.js',
   'assets/arena/castle_blue.webp',
   'assets/arena/castle_red.webp',
   'assets/arena/grass.webp',
@@ -31,6 +32,7 @@ const ASSETS = [
   'assets/cards/starfall.webp',
   'assets/cards/watchtower.webp',
   'assets/chars/anims.glb',
+  'assets/chars/archer.webp',
   'assets/chars/barbarian.glb',
   'assets/chars/huntress.glb',
   'assets/chars/knight.glb',

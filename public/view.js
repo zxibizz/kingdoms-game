@@ -16,6 +16,7 @@
 // impact frame lands on the sim's hit (it reads the unit's cooldown), units drop in when deployed, flash when hit,
 // die with a fall, a sink and a puff; towers recoil when they shoot, smoke when hurt and crumble with dust and a
 // camera shake; shots fly with trails and land with sparks; spells fall from the sky.
+import { archerArt, animateArcher, ARCHER_SIZE } from './archer.js';
 import * as THREE from 'three';
 import { GLTFLoader } from './vendor/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from './vendor/jsm/utils/SkeletonUtils.js';
@@ -147,7 +148,8 @@ export async function createView(host, { onProgress } = {}) {
 
   // ---------- loading ----------
   const loader = new GLTFLoader(); const gl = {};
-  const charFiles = [...new Set(Object.values(CHAR))].map(f => `chars/${f}.glb`);
+  const sprites = new URLSearchParams(location.search).get('archer') === '3d' ? null : await archerArt().catch(err => { console.warn('Archer atlas unavailable, using 3D', err); return null; });
+  const charFiles = [...new Set(Object.values(CHAR))].filter(f => !sprites || f !== 'huntress').map(f => `chars/${f}.glb`);
   const kit = ['building_tower_A_blue', 'building_tower_A_red', 'building_castle_blue', 'building_castle_red', 'building_tower_catapult_blue', 'building_tower_catapult_red', 'building_tower_B_blue', 'building_tower_B_red', 'building_barracks_blue', 'building_barracks_red', 'building_bridge_B', 'rock_single_A', 'cloud_small', 'waterlily_B', 'barrel', 'crate_A_big', 'sack', 'building_home_A_yellow', 'building_home_B_yellow', 'building_home_B_red', 'building_home_A_green', 'building_well_yellow', 'building_grain', 'building_windmill_yellow', 'trees_A_large', 'trees_B_large'].map(n => `kit/${n}.gltf`);
   const held = [...new Set(Object.values(HOLD).flat().map(h => h[0]))].map(n => `skel/${n}.gltf`);
   const all = ['chars/anims.glb', ...charFiles, ...held, ...kit]; let done = 0;
@@ -220,6 +222,7 @@ export async function createView(host, { onProgress } = {}) {
   // the red side's figure is the blue one with the other colours: the same geometry (and outline), another texture
   const charTemplates = {};
   for (const card of Object.keys(CHAR)) {
+    if (sprites && card === 'archer') continue;
     const own = OWN[CHAR[card]], blue = charTemplates[card + ':blue'] = (own ? ownCharacter : mergedCharacter)(card, 'blue'), red = charTemplates[card + ':red'] = SkeletonUtils.clone(blue);
     red.traverse(o => { if (o.name === 'body') o.material = toon(skins.get(card), own ? 'ownred' : 'red'); if (o.name === 'held') o.material = toon(heldMat.get(card), 'red'); });
   }
@@ -387,20 +390,27 @@ export async function createView(host, { onProgress } = {}) {
   const LOOK = { ice: [new THREE.Color('#8fd0ff'), new THREE.Color(0.1, 0.3, 0.55)], chill: [new THREE.Color('#c4dcff'), new THREE.Color(0, 0.1, 0.32)], dark: [new THREE.Color('#55556a'), new THREE.Color(0, 0, 0)], burn: [new THREE.Color('#ffd0a0'), new THREE.Color(0.42, 0.14, 0)] };
   const unitPool = new Map();
   function newUnitEntity(card, teamIdx) {
-    const model = SkeletonUtils.clone(charTemplates[card + ':' + (teamIdx === 0 ? 'blue' : 'red')]);
-    let body = null; model.traverse(o => { if (o.isSkinnedMesh) { o.frustumCulled = false; if (o.name === 'body') body = o; } });
-    body.material = body.material.clone(); body.material.emissive = new THREE.Color('#000');   // own copy for the hit flash, same program
+    const sprite = !!sprites && card === 'archer';
+    let body, model;
+    if (sprite) ({ model, body } = sprites(teamIdx));
+    else {
+      model = SkeletonUtils.clone(charTemplates[card + ':' + (teamIdx === 0 ? 'blue' : 'red')]);
+      model.traverse(o => { if (o.isSkinnedMesh) { o.frustumCulled = false; if (o.name === 'body') body = o; } });
+      body.material = body.material.clone(); body.material.emissive = new THREE.Color('#000');
+    }
     const g = new THREE.Group(); g.add(model);
     const blob = new THREE.Mesh(blobGeo, decalMat(teamIdx, '', !!CARDS[card].air)); blob.position.y = 0.03; blob.visible = false; g.add(blob);   // shown only on ghosts: in a fight the decals are instanced
     let cloud = null;
     if (CARDS[card].air) { cloud = kitObj('cloud_small', { outline: 0.03, shadow: false }); cloud.scale.setScalar(0.42 * US); cloud.position.y = 1.2 * US; g.add(cloud); }
-    const mixer = new THREE.AnimationMixer(model), acts = {};
+    const unit = { kind: 'unit', key: card + ':' + teamIdx, card, team: teamIdx, obj: g, model, body, blob, cloud, sprite, acts: {}, air: !!cloud, base: new THREE.Color(TINT[card] || '#ffffff'), glow: GLOW[card] || 0, em: new THREE.Color(0) };
+    g.visible = false; arena.add(g);
+    if (sprite) return unit;
+    const mixer = unit.mixer = new THREE.AnimationMixer(model), acts = unit.acts;
     for (const n of ['Idle', 'Running_A', 'Walking_A', ATTACK[card][0], 'Death_A', ...(CARDS[card].revives ? ['Death_C_Skeletons', 'Death_C_Skeletons_Resurrect'] : [])]) acts[n] = mixer.clipAction(OWN[CHAR[card]] ? gl[`chars/${CHAR[card]}.glb`].animations.find(c => c.name === n) : clip(n));
     for (const n of ['Death_C_Skeletons', 'Death_C_Skeletons_Resurrect']) if (acts[n]) { acts[n].setLoop(THREE.LoopOnce, 1); acts[n].clampWhenFinished = true; }
     const atk = acts[ATTACK[card][0]]; atk.setLoop(THREE.LoopOnce, 1); atk.clampWhenFinished = false;
     acts.Death_A.setLoop(THREE.LoopOnce, 1); acts.Death_A.clampWhenFinished = true;
-    g.visible = false; arena.add(g);
-    return { kind: 'unit', key: card + ':' + teamIdx, card, team: teamIdx, obj: g, model, body, blob, cloud, mixer, acts, air: !!cloud, base: new THREE.Color(TINT[card] || '#ffffff'), glow: GLOW[card] || 0, em: new THREE.Color(0, 0, 0) };   // em: the glow the figure rests at (its own and its state's)
+    return unit;
   }
   function takeUnit(u) {
     const key = u.card + ':' + u.team, list = unitPool.get(key) || unitPool.set(key, []).get(key);
@@ -410,10 +420,33 @@ export async function createView(host, { onProgress } = {}) {
     e.decal = (e.air ? 'a' : u.team + (u.lvl >= 3 ? 'g' : u.lvl === 2 ? 's' : '')); e.decalS = e.air ? 0.55 : 0.75 * Math.max(1, s / 0.375);
     e.obj.visible = true; e.obj.scale.setScalar(1); e.em.setScalar(e.glow); e.body.material.emissive.copy(e.em); e.body.material.color.copy(e.base); e.tint = ''; e.downOn = false; e.fxT = 0;
     for (const a of Object.values(e.acts)) a.stop();
-    for (const n of ['Idle', 'Running_A', 'Walking_A']) { e.acts[n].reset().play(); e.acts[n].setEffectiveWeight(n === 'Idle' ? 1 : 0); }
-    e.mixer.update(Math.random() * 0.5);
-    Object.assign(e, { id: u.id, x: u.x, z: u.z, px: u.x, pz: u.z, rx: u.x, rz: u.z, rface: u.face, hp: u.hp, flash: 0, deploy: 0.45, die: 0, attacking: 0, cycleCd: 9, atkT: u.atkT, loco: 0, stunT: 0, lastSp: 0, poofed: false, u, top: 1.75 * s + (e.air ? 1.62 * US : 0) });
+    if (!e.sprite) for (const n of ['Idle', 'Running_A', 'Walking_A']) { e.acts[n].reset().play(); e.acts[n].setEffectiveWeight(n === 'Idle' ? 1 : 0); }
+    if (e.sprite) {
+      e.stride = 0; e.body.material.rotation = 0; e.body.scale.setScalar(ARCHER_SIZE); e.body.position.y = 0;
+    } else e.mixer.update(Math.random() * 0.5);
+    Object.assign(e, { id: u.id, x: u.x, z: u.z, px: u.x, pz: u.z, rx: u.x, rz: u.z, rface: u.face, hp: u.hp, flash: 0, deploy: 0.45, die: 0, attacking: 0, cycleCd: 9, atkT: u.atkT, loco: 0, stunT: 0, lastSp: 0, poofed: false, u, top: (e.sprite ? 4.15 : 1.75) * s + (e.air ? 1.62 * US : 0) });
     return e;
+  }
+  function animateModel(e, u, dt) {
+    // locomotion: idle ↔ walk ↔ run by the unit's real speed, feet matched to it
+    const sp = e.lastSp, scale = SCALE[u.card] * US / 0.5;
+    const moving = u.state === 'move' && sp > 0.05;
+    e.loco += ((moving ? 1 : 0) - e.loco) * Math.min(1, dt * 10);
+    const run = Math.min(1, Math.max(0, (sp / scale - WALK_SPEED) / (RUN_SPEED - WALK_SPEED)));
+    e.acts.Walking_A.timeScale = Math.max(0.5, sp / scale / WALK_SPEED); e.acts.Running_A.timeScale = Math.max(0.6, sp / scale / RUN_SPEED);
+    // the attack: the clip starts so that its impact frame lands on the sim's hit
+    const [clipName, impact] = ATTACK[u.card], atk = e.acts[clipName];
+    const speedUp = Math.max(1, (impact + 0.15) / Math.max(0.3, (u.rateNow || u.rate) * 0.85)), lead = impact / speedUp;   // rateNow: Frenzied, haste and slow change the pace
+    if (u.state === 'attack' && u.stun <= 0) {
+      if (u.cd <= lead && u.cd > 0 && e.cycleCd > lead) { atk.reset(); atk.timeScale = speedUp; atk.play(); atk.time = Math.max(0, impact - u.cd * speedUp); e.attacking = (atk.getClip().duration - atk.time) / speedUp; }
+      else if (u.atkT !== e.atkT && e.attacking <= 0) { atk.reset(); atk.timeScale = speedUp; atk.play(); atk.time = impact; e.attacking = (atk.getClip().duration - impact) / speedUp; }   // a first swing with no lead: from the impact frame
+    }
+    e.cycleCd = u.cd; e.atkT = u.atkT;
+    const w = e.attacking > 0 ? Math.min(1, e.attacking * 6, (atk.time * 8)) : 0;
+    if (e.attacking > 0) e.attacking -= dt; else if (atk.isRunning()) atk.stop();
+    atk.setEffectiveWeight(w);
+    if (AIM[u.card]) e.model.rotation.y = e.rface + AIM[u.card] * w;
+    e.acts.Idle.setEffectiveWeight((1 - e.loco) * (1 - w)); e.acts.Walking_A.setEffectiveWeight(e.loco * (1 - run) * (1 - w)); e.acts.Running_A.setEffectiveWeight(e.loco * run * (1 - w));
   }
   function releaseUnit(e) { e.obj.visible = false; for (const a of Object.values(e.acts)) a.stop(); unitPool.get(e.key).push(e); }
   const buildPool = new Map();
@@ -552,7 +585,7 @@ export async function createView(host, { onProgress } = {}) {
     if (c.kind === 'spell') { g = new THREE.Group(); const ring = new THREE.Mesh(ringFxGeo, new THREE.MeshBasicMaterial({ color: card === 'starfall' ? '#ffe680' : card === 'coldsnap' ? ICY : '#7aff8a', transparent: true, opacity: 0.9, depthWrite: false })); ring.scale.setScalar(c.radius); g.add(ring); arena.add(g); }
     else if (c.kind === 'building') { g = kitObj(`${BUILD[card]}_blue`, { outline: 0 }); g.scale.setScalar(BSCALE[card] * BS); g.traverse(o => { if (o.isMesh) { o.material = ghostOf(o.material); o.castShadow = false; } }); arena.add(g); }
     // the unit ghost's ground disc gets its own material copy: the ghost fades it, the field's decals must not fade
-    else { const e = newUnitEntity(card, 0); g = e.obj; e.blob.material = decalMat(0, '', !!e.air).clone(); e.blob.visible = true; e.model.scale.setScalar(SCALE[card] * US); if (e.air) e.model.position.y = 1.62 * US; e.acts.Idle.play(); e.mixer.update(0.2); e.model.traverse(o => { if (o.isMesh && !o.userData.outline) o.material = ghostOf(o.material); if (o.userData.outline) o.visible = false; }); }
+    else { const e = newUnitEntity(card, 0); g = e.obj; e.blob.material = decalMat(0, '', !!e.air).clone(); e.blob.visible = true; e.model.scale.setScalar(SCALE[card] * US); if (e.air) e.model.position.y = 1.62 * US; e.acts.Idle?.play(); e.mixer?.update(0.2); e.model.traverse(o => { if (o.isSprite) { o.material.transparent = true; o.material.depthWrite = false; o.material.alphaTest = 0.08; } else if (o.isMesh && !o.userData.outline) o.material = ghostOf(o.material); if (o.userData.outline) o.visible = false; }); }
     g.visible = false; ghosts.set(card, g); return g;
   }
   function setGhost(S, card, x, z, ok) {   // card: the hand card (its seal can widen the zone) or just an id
@@ -562,7 +595,7 @@ export async function createView(host, { onProgress } = {}) {
     if (ghost && ghost !== g) ghost.visible = false; ghost = g; g.visible = true;
     if (c.kind !== 'spell') { zone.visible = true; drawZone(S, card); } else zone.visible = false;
     g.position.set(x, c.kind === 'spell' ? 0.07 : deckY(x, z), z);
-    g.traverse(o => { if (o.isMesh && o.material.transparent && !o.userData.outline) o.material.opacity = ok ? 0.6 : 0.25; });
+    g.traverse(o => { if ((o.isMesh || o.isSprite) && o.material.transparent && !o.userData.outline) o.material.opacity = ok ? 0.6 : 0.25; });
   }
   const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), ndc = new THREE.Vector2(), hit = new THREE.Vector3();
   function pick(clientX, clientY) {
@@ -637,7 +670,7 @@ export async function createView(host, { onProgress } = {}) {
       }
       e.rx = e.px + (e.x - e.px) * alpha; e.rz = e.pz + (e.z - e.pz) * alpha;
       const y = e.air ? 0 : deckY(e.rx, e.rz);
-      e.rface = turnTo(e.rface, u.face, Math.min(1, dt * 12), 0.52); e.model.rotation.y = e.rface;   // eased, at most 30° a frame
+      e.rface = turnTo(e.rface, u.face, Math.min(1, dt * 12), 0.52); if (!e.sprite) e.model.rotation.y = e.rface;   // eased, at most 30° a frame
       let dy = 0;
       if (e.deploy > 0) {
         e.deploy = Math.max(0, e.deploy - dt); const k = 1 - e.deploy / 0.45;
@@ -650,29 +683,13 @@ export async function createView(host, { onProgress } = {}) {
       if (u.hp < e.hp - 0.5) e.flash = 0.12;
       e.hp = u.hp; e.u = u;
       if (e.flash > 0) { e.flash -= dt; const f = Math.max(0, e.flash / 0.12) * 0.9, m = e.em; e.body.material.emissive.setRGB(Math.max(m.r, f), Math.max(m.g, f), Math.max(m.b, f)); }
-      // locomotion: idle ↔ walk ↔ run by the unit's real speed, feet matched to it
-      const sp = e.lastSp, scale = SCALE[u.card] * US / 0.5;
-      const moving = u.state === 'move' && sp > 0.05;
-      e.loco += ((moving ? 1 : 0) - e.loco) * Math.min(1, dt * 10);
-      const run = Math.min(1, Math.max(0, (sp / scale - WALK_SPEED) / (RUN_SPEED - WALK_SPEED)));
-      e.acts.Walking_A.timeScale = Math.max(0.5, sp / scale / WALK_SPEED); e.acts.Running_A.timeScale = Math.max(0.6, sp / scale / RUN_SPEED);
-      // the attack: the clip starts so that its impact frame lands on the sim's hit
-      const [clipName, impact] = ATTACK[u.card], atk = e.acts[clipName];
-      const speedUp = Math.max(1, (impact + 0.15) / Math.max(0.3, (u.rateNow || u.rate) * 0.85)), lead = impact / speedUp;   // rateNow: Frenzied, haste and slow change the pace
-      if (u.state === 'attack' && u.stun <= 0) {
-        if (u.cd <= lead && u.cd > 0 && e.cycleCd > lead) { atk.reset(); atk.timeScale = speedUp; atk.play(); atk.time = Math.max(0, impact - u.cd * speedUp); e.attacking = (atk.getClip().duration - atk.time) / speedUp; }
-        else if (u.atkT !== e.atkT && e.attacking <= 0) { atk.reset(); atk.timeScale = speedUp; atk.play(); atk.time = impact; e.attacking = (atk.getClip().duration - impact) / speedUp; }   // a first swing with no lead: from the impact frame
-      }
-      e.cycleCd = u.cd; e.atkT = u.atkT;
-      const w = e.attacking > 0 ? Math.min(1, e.attacking * 6, (atk.time * 8)) : 0;
-      if (e.attacking > 0) e.attacking -= dt; else if (atk.isRunning()) atk.stop();
-      atk.setEffectiveWeight(w);
-      if (AIM[u.card]) e.model.rotation.y = e.rface + AIM[u.card] * w;
-      e.acts.Idle.setEffectiveWeight((1 - e.loco) * (1 - w)); e.acts.Walking_A.setEffectiveWeight(e.loco * (1 - run) * (1 - w)); e.acts.Running_A.setEffectiveWeight(e.loco * run * (1 - w));
+      if (e.sprite) {
+        animateArcher(e, u, dt);
+      } else animateModel(e, u, dt);
       // stun: a frozen pose and stars round the head
       status(e, u, dt, y);
       if (u.stun > 0 && !(u.frozen > 0) && now - e.stunT > 0.35) { e.stunT = now; P_STAR.add({ x: e.rx, y: y + e.top + 0.1, z: e.rz, size: 0.6, color: '#ffe680', shrink: false, life: 0.35, orbit: { cx: e.rx, cz: e.rz, r: 0.18 }, spin: 6 }); }
-      e.mixer.update(dt * (u.stun > 0 ? 0.05 : 1));
+      e.mixer?.update(dt * (u.stun > 0 ? 0.05 : 1));
     }
     { const dc = {}; for (const k in decalInst) dc[k] = 0;
       const put = (e, fade) => { if (!e.decal) return; const m = decalInst[e.decal], n = dc[e.decal]; if (n >= INST) return; dObj.position.set(e.rx, (e.air ? 0 : deckY(e.rx, e.rz)) + 0.03, e.rz); dObj.scale.setScalar(e.decalS * e.obj.scale.x * fade); dObj.updateMatrix(); m.setMatrixAt(n, dObj.matrix); dc[e.decal] = n + 1; };
@@ -693,11 +710,16 @@ export async function createView(host, { onProgress } = {}) {
       statusInst.count = n; statusInst.instanceMatrix.needsUpdate = true; statusInst.instanceColor.needsUpdate = true; }
     for (const [id, e] of live) if (e.kind === 'unit' && !seen.has(id)) {
       live.delete(id);
-      for (const a of Object.values(e.acts)) a.stop(); e.acts.Death_A.reset().play(); e.die = 1.0; e.model.rotation.y = e.rface; e.body.material.emissive.setScalar(e.glow); e.body.material.color.copy(e.base);
+      for (const a of Object.values(e.acts)) a.stop(); e.acts.Death_A?.reset().play(); e.die = 1.0; if (!e.sprite) e.model.rotation.y = e.rface; e.body.material.emissive.setScalar(e.glow); e.body.material.color.copy(e.base);
       dying.push(e);
     }
     for (let i = dying.length - 1; i >= 0; i--) {
-      const e = dying[i]; e.die -= dt; e.mixer.update(dt);
+      const e = dying[i]; e.die -= dt;
+      if (e.sprite) {
+        const fall = Math.min(1, (1 - e.die) * 2.5);
+        e.body.material.rotation = fall * 1.4;
+        e.body.scale.y = ARCHER_SIZE * (1 - fall * 0.45);
+      } else e.mixer.update(dt);
       if (e.die < 0.35) { e.obj.position.y -= dt * 1.2; if (!e.poofed) { e.poofed = true; puffs(e.obj.position.x, e.obj.position.y + 0.2, e.obj.position.z, 5, 0.14, puffMat, 0.25, 0.6, 0.6); } }
       if (e.die <= 0) { releaseUnit(e); dying.splice(i, 1); }
     }
@@ -834,7 +856,7 @@ export async function createView(host, { onProgress } = {}) {
   {
     const units = [], blds = [], shots = [];
     const shown = new Set();   // one figure of every model file and side is drawn here (its texture goes to the GPU); units are made per fight (prepare)
-    for (const card of Object.keys(CHAR)) { if (shown.has(CHAR[card])) continue; shown.add(CHAR[card]); for (const t of [0, 1]) { const e = newUnitEntity(card, t); e.obj.visible = true; e.obj.position.set(0, 0, 0); e.acts.Idle.play(); units.push(e); } }
+    for (const card of Object.keys(CHAR)) { if (shown.has(CHAR[card])) continue; shown.add(CHAR[card]); for (const t of [0, 1]) { const e = newUnitEntity(card, t); e.obj.visible = true; e.obj.position.set(0, 0, 0); e.acts.Idle?.play(); units.push(e); } }
     for (const card of Object.keys(BUILD)) for (const t of [0, 1]) blds.push(takeBuilding({ card, team: t, x: 0, z: 0, id: -1 }));
     for (const k in shotInst) { shotInst[k].count = 1; shotInst[k].setMatrixAt(0, new THREE.Matrix4()); } trailInst.count = 1; shotBlobInst.count = 1; for (const k in decalInst) { decalInst[k].count = 1; decalInst[k].setMatrixAt(0, new THREE.Matrix4()); } statusInst.count = 1; statusInst.setMatrixAt(0, new THREE.Matrix4());
     shown.clear(); for (const card of Object.keys(CARDS)) { if (CARDS[card].token || shown.has(CHAR[card])) continue; if (CHAR[card]) shown.add(CHAR[card]); ghostFor(card).visible = true; }   // the other ghosts are made when first dragged: same programs and textures
