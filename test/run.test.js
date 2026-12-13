@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newMeta, newRun, fightConfig, afterFight, take, skip, canSkip, offer, migrateRun, sealFits, canUpgrade, newLevel, STAGES, MAX_RELICS, BASE_MAX, POOL } from '../public/run.js';
+import { newMeta, newRun, fightConfig, afterFight, take, skip, canSkip, offer, migrateRun, sealFits, canUpgrade, newLevel, STAGES, MAX_RELICS, BASE_MAX, POOL, themeOf } from '../public/run.js';
 import { CARDS, START_DECK, RELICS } from '../public/core.js';
 import { newFight, spawn, run as runFor } from '../public/core.js';
 import { newBrain, think } from '../public/ai.js';
@@ -8,6 +8,12 @@ import { playRun } from '../public/sim.js';
 import { STEP, step } from '../public/core.js';
 
 const seq = (vals) => { let i = 0; return () => vals[i++ % vals.length]; };
+
+test('the arena theme follows the duel stage and the march map', () => {
+  assert.deepEqual([0, 1, 2, 3].map(stage => themeOf({ mode: 'duel', stage, node: 2 })), ['a', 'c', 'b', 'b']);
+  const maps = [0, 1].flatMap(stage => [0, 1, 2].map(node => themeOf({ mode: 'march', stage, node })));
+  assert.deepEqual(maps, ['a', 'c', 'b', 'a', 'c', 'b']);
+});
 
 test('content: stages, decks, pool', () => {
   assert.equal(STAGES.length, 4); for (const s of STAGES) assert.equal(s.fights.length, 3);

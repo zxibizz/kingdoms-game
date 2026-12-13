@@ -13,7 +13,7 @@ import { $, on, langSheet, settingsSheet, anySheetOpen, versionLabel } from './k
 import { CARDS, newFight, play, step, STEP, FIGHT_TIME, OVERTIME, ENERGY_MAX, costOf, cardCost, zoneOk } from './core.js';
 import { newBrain, think } from './ai.js';
 import { LEVELS } from './march.js';
-import { stagesOf, KINDS, newMeta, newRun, migrateRun, fightConfig, afterFight, take, skip, canSkip, canUpgrade, newLevel, sealFits, current, finishWon, MAX_RELICS, BASE_MAX, POOL } from './run.js';
+import { stagesOf, KINDS, newMeta, newRun, migrateRun, fightConfig, themeOf, afterFight, take, skip, canSkip, canUpgrade, newLevel, sealFits, current, finishWon, MAX_RELICS, BASE_MAX, POOL } from './run.js';
 import { createView } from './view.js';
 
 addIcons();
@@ -57,7 +57,7 @@ initShell({ resize: layout });
 // ---------- the fight ----------
 let hintT = 0, S = null, brain = null, cfg = null, acc = 0, sel = -1, drag = null, ended = false, demo = null, otShown = false;
 function startFight() {
-  cfg = fightConfig(run, meta); S = newFight(cfg); brain = S.march ? null : newBrain(1, cfg.skill, cfg.seed);   // the march: the map has no hand
+  cfg = fightConfig(run, meta); S = newFight(cfg); S.theme = query.get('theme') || themeOf(run); brain = S.march ? null : newBrain(1, cfg.skill, cfg.seed);   // the march: the map has no hand
   acc = 0; sel = -1; ended = false; otShown = false; mode = 'battle'; show('battle');
   $('banner').hidden = true; $('endBtn').hidden = true;
   const f = current(run); $('stageLbl').textContent = `${run.stage + 1}-${run.node + 1} · ${t((S.march ? 'lvl.' : 'foe.') + f.name)}`;

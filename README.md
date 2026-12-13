@@ -32,7 +32,7 @@ pwpy e2e/probe.py A               # speed on a scripted board: draw calls, JS ti
 node tools/balance.mjs            # bots: how far runs get, every card/evolution/seal in a forced build, two exploit bots
 ```
 
-Debug URLs: `?fight` (straight into a fight), `?speed=6`, `?lang=ru`, `?perf` (frame time, JS time and draw calls
+Debug URLs: `?fight` (straight into a fight), `?speed=6`, `?lang=ru`, `?theme=a|b|c` (the arena: summer meadow, stone outpost, fairy valley), `?perf` (frame time, JS time and draw calls
 in the corner — use it on a phone).
 
 ## Cards, evolutions, seals

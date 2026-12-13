@@ -24,9 +24,16 @@ import { mergeGeometries } from './vendor/jsm/utils/BufferGeometryUtils.js';
 import { CARDS, BRIDGES, TOWERS, RIVER, STEP, DOWN_TIME, zoneOk, charging } from './core.js';
 
 // colours since 0.4.0 (an art review against generated mock-ups): warm sun, limestone, turquoise water
-const PAL = { grass: '#86c540', path: '#f0c47c', pathEdge: '#b88a4c', water: '#45b8ec', waterDeep: '#2287d0', waterEdge: '#9fe2ff', blue: '#3a80f0', red: '#f04838', outline: '#3a2414', outer: '#74b443', fence: '#f7f2e6' };
+const PAL = { grass: '#86c540', water: '#45b8ec', waterDeep: '#2287d0', waterEdge: '#9fe2ff', blue: '#3a80f0', red: '#f04838', outline: '#3a2414', outer: '#74b443', fence: '#f7f2e6' };
 const US = 0.75;                                           // unit size (the owner found them too big)
-const GRASS_TILE = 2.6;                                     // world units one grass tile covers (its flowers come out ~0.1 across)
+// The three arenas (run.js themeOf picks one). grassTile: world units one grass tile covers; tint, outer: of the meadow
+// inside and outside the fence; pathPx: the path tile's size on the 1024-wide path canvas (grey: how much of its colour is taken out);
+// edge, rim: the path's dark outline; bank: the river bed's shore; deck: the bridge boards (none: the path's own stones)
+const THEMES = {
+  a: { grassTile: 5.6, tint: '#c4f0ff', outer: '#b2dccb', back: '#74b443', pathPx: 440, edge: '#9a6228', rim: '#dc9f48', pebbles: true, bank: '#c9b48a', deck: ['#c98a3e', '#dc9e4c', '#d29243', '#7a4a20'], kerb: '#a96c30' },
+  b: { grassTile: 6.2, tint: '#ccecff', outer: '#aed2c8', back: '#63943a', pathPx: 290, grey: 0.92, edge: '#4f4a44', rim: '#8d857a', bank: '#948f86', kerb: '#aaa49a', stone: '#bcb6ac' },
+  c: { grassTile: 6.2, tint: '#daf6ff', outer: '#c6e6d0', back: '#86b83c', pathPx: 330, edge: '#94652e', rim: '#d5a75e', bank: '#d6bd8a', deck: ['#eab766', '#f7cc80', '#f0c272', '#9c6a32'], kerb: '#c98f4a', stone: '#d9a35a' },
+};
 const PIC_CASTLE_W = 2.4, PIC_CASTLE_FWD = 0.45;              // the castle picture likewise
 const PIC_TOWER_W = 1.25, PIC_TOWER_DROP = 0.03, PIC_TOWER_FWD = 0.26;   // the side tower picture: width (world units), its bottom edge below the ground, moved toward the camera onto its pad (the picture's bottom is the base's front)
 const CAM_PITCH = Math.atan2(35, 23.95);                    // the battle camera looks down this much (the picture faces it)
@@ -235,11 +242,17 @@ export async function createView(host, { onProgress } = {}) {
 
   // ---------- the arena ----------
   const arena = new THREE.Group(); scene.add(arena);
-  // the meadow: a painted grass tile (Nano Banana 2, made seamless) repeated at full resolution; paths and broad light
-  // and shade on a transparent layer over it
-  const grassTile = await new THREE.TextureLoader().loadAsync('assets/arena/grass.webp');
-  grassTile.colorSpace = THREE.SRGBColorSpace; grassTile.wrapS = grassTile.wrapT = THREE.RepeatWrapping; grassTile.anisotropy = 8;
-  const grassAt = (w, h, tint) => { const t = grassTile.clone(); t.repeat.set(w / GRASS_TILE, h / GRASS_TILE); t.needsUpdate = true; return new THREE.MeshToonMaterial({ map: t, color: tint, gradientMap: ramp }); };
+  // the meadow: a painted grass tile per theme, repeated at full resolution; paths and broad light and shade on a
+  // transparent layer over it. All three themes are loaded here (a fight is set up at once), the path tiles as canvases
+  const themeArt = {};
+  await Promise.all(Object.entries(THEMES).map(async ([key, T]) => {
+    const [grass, img] = await Promise.all([new THREE.TextureLoader().loadAsync(`assets/arena/grass-${key}.webp`), new THREE.ImageLoader().loadAsync(`assets/arena/path-${key}.webp`)]);
+    grass.colorSpace = THREE.SRGBColorSpace; grass.wrapS = grass.wrapT = THREE.RepeatWrapping; grass.anisotropy = 8;
+    const grassAt = (w, h) => { const t = grass.clone(); t.repeat.set(w / T.grassTile, h / T.grassTile); t.needsUpdate = true; return t; };
+    const tile = document.createElement('canvas'); tile.width = tile.height = T.pathPx; const c = tile.getContext('2d'); c.drawImage(img, 0, 0, T.pathPx, T.pathPx);
+    if (T.grey) { c.globalCompositeOperation = 'saturation'; c.globalAlpha = T.grey; c.fillStyle = '#808080'; c.fillRect(0, 0, T.pathPx, T.pathPx); c.globalCompositeOperation = 'multiply'; c.globalAlpha = 1; c.fillStyle = '#e4e2e0'; c.fillRect(0, 0, T.pathPx, T.pathPx); }
+    themeArt[key] = { ground: grassAt(9.2, 16.8), outer: grassAt(70, 70), tile };
+  }));
   // side towers drawn as pictures (Nano Banana 2, painted from the game camera's angle): a plane facing the camera, its
   // own light painted in; the KayKit tower under it stays invisible and only casts the shadow
   const PIC = { side: { w: PIC_TOWER_W, fwd: PIC_TOWER_FWD }, castle: { w: PIC_CASTLE_W, fwd: PIC_CASTLE_FWD } };
@@ -257,11 +270,13 @@ export async function createView(host, { onProgress } = {}) {
     const pic = new THREE.Mesh(g, P.mats[team]); pic.rotation.order = 'YXZ'; pic.rotation.y = team === 1 ? Math.PI : 0; pic.rotation.x = -CAM_PITCH;
     pic.position.z = (team === 1 ? -1 : 1) * P.fwd / s;   /* the red towers are turned round */ pic.scale.setScalar(1 / s); pic.castShadow = false; pic.receiveShadow = false; pic.userData.pic = true; o.add(pic); pic.userData.h = h; pic.userData.fwd = P.fwd; return pic;
   }
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(9.2, 16.8), grassAt(9.2, 16.8, '#ffffff'));
+  const meadow = (map, color = '#ffffff') => new THREE.MeshToonMaterial({ map, color, gradientMap: ramp });
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(9.2, 16.8), meadow(themeArt.a.ground, THEMES.a.tint));
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; arena.add(ground);
   const paths = new THREE.Mesh(new THREE.PlaneGeometry(9.2, 16.8), new THREE.MeshToonMaterial({ map: groundTexture(), transparent: true, depthWrite: false, gradientMap: ramp }));
   paths.rotation.x = -Math.PI / 2; paths.position.y = 0.004; paths.receiveShadow = true; arena.add(paths);
-  const outer = new THREE.Mesh(new THREE.PlaneGeometry(70, 70), grassAt(70, 70, '#dfeccb')); outer.rotation.x = -Math.PI / 2; outer.position.y = -0.02; outer.receiveShadow = true; arena.add(outer);
+  const outer = new THREE.Mesh(new THREE.PlaneGeometry(70, 70), meadow(themeArt.a.outer, THEMES.a.outer)); outer.rotation.x = -Math.PI / 2; outer.position.y = -0.02; outer.receiveShadow = true; arena.add(outer);
+  const bankMat = new THREE.MeshToonMaterial({ color: THEMES.a.bank, gradientMap: ramp });
   buildRiver();
   // static scenery: built as usual, then merged by material into a few meshes (plus one outline each)
   const statics = new THREE.Group();
@@ -284,16 +299,8 @@ export async function createView(host, { onProgress } = {}) {
   const bridges = [];
   for (const x of BRIDGES) {
     const br = kitObj('building_bridge_B', { outline: 0 }); br.rotation.y = Math.PI / 6;
-    const b = new THREE.Group(); b.add(br); b.position.set(x, 0, 0); b.scale.set(1.3 * 2, 1.3, 1.3); statics.add(b); b.updateMatrixWorld(true);
+    const b = new THREE.Group(); b.add(br); b.position.set(x, 0, 0); b.scale.set(1.3 * 2, 1.3, 1.3); b.updateMatrixWorld(true);
     const bb = new THREE.Box3().setFromObject(b); b.position.y += 0.32 - bb.max.y; b.updateMatrixWorld(true); bridges.push(b);
-  }
-  // a plank deck on each bridge (the kit's bridge is stone all over): boards of two shades with dark seams
-  {
-    const cv = document.createElement('canvas'); cv.width = 64; cv.height = 256; const c = cv.getContext('2d');
-    for (let j = 0; j < 16; j++) { c.fillStyle = j % 3 === 0 ? '#c88a46' : j % 3 === 1 ? '#d69a52' : '#cf9249'; c.fillRect(0, j * 16, 64, 16); c.fillStyle = '#8a5a2e'; c.fillRect(0, j * 16 + 14, 64, 2); c.fillStyle = 'rgba(255,230,170,.35)'; c.fillRect(0, j * 16, 64, 2); c.fillStyle = '#6e4624'; c.beginPath(); c.arc(8, j * 16 + 7, 1.6, 0, 7); c.arc(56, j * 16 + 7, 1.6, 0, 7); c.fill(); }
-    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-    const dm = new THREE.MeshToonMaterial({ map: t, gradientMap: ramp });
-    for (const x of BRIDGES) { const d = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.04, RIVER * 2 + 0.55), dm); d.position.set(x, 0.31, 0); statics.add(d); /* top 0.33: just over the stone deck units walk on (0.32) */ }
   }
   const P = [
     // the field is all playable (units and buildings go anywhere): only flat rocks and the river's lilies inside the fence;
@@ -309,14 +316,15 @@ export async function createView(host, { onProgress } = {}) {
     ['trees_A_large', 5.8, 4.9, 1.0, 0.9], ['building_home_B_yellow', 5.3, 7.3, 1.0, -Math.PI / 2],
     ['barrel', -2.9, -9.05, 1.4, 0], ['crate_A_big', 5.1, 0.6, 1.3, 0.4], ['sack', -4.25, -9.05, 1.4, 0.3], ['barrel', 5.15, 3.4, 1.4, 0.5],
   ];
+  const shore = [], shoreStatics = new THREE.Group();   // the rocks along the river: not in the stone outpost
   { let sd = 11; const rnd = () => (sd = (sd * 9301 + 49297) % 233280) / 233280;
-    for (const side of [-1, 1]) for (let x = -4.45; x < 4.5; x += 0.42 + rnd() * 0.3) { if (BRIDGES.some(b => Math.abs(x - b) < 0.95)) continue; P.push(['rock_single_A', x, side * (RIVER + 0.02 + rnd() * 0.08), 0.55 + rnd() * 0.45, rnd() * 6]); } }
-  for (const [n, x, z, s, r] of P) { const o = kitObj(n, { outline: 0 }); o.position.set(x, n === 'waterlily_B' ? 0.05 : 0, z); o.scale.setScalar(s); o.rotation.y = r; statics.add(o); }
+    for (const side of [-1, 1]) for (let x = -4.45; x < 4.5; x += 0.42 + rnd() * 0.3) { if (BRIDGES.some(b => Math.abs(x - b) < 0.95)) continue; shore.push(['rock_single_A', x, side * (RIVER + 0.02 + rnd() * 0.08), 0.55 + rnd() * 0.45, rnd() * 6]); } }
+  for (const [list, into] of [[P, statics], [shore, shoreStatics]]) for (const [n, x, z, s, r] of list) { const o = kitObj(n, { outline: 0 }); o.position.set(x, n === 'waterlily_B' ? 0.05 : 0, z); o.scale.setScalar(s); o.rotation.y = r; into.add(o); }
   // the windmill behind the red castle, kept out of the merge: its sails turn
   const mill = kitObj('building_windmill_yellow', { outline: 0 }); mill.position.set(3.55, 0, -9.75); mill.scale.setScalar(1.2); mill.rotation.y = -0.35; arena.add(mill);
   let millFan = null; const millParts = []; mill.traverse(o => { if (o.isMesh) millParts.push(o); if (/top_fan/.test(o.name)) millFan = o; });
   for (const m of millParts) { const ol = outlineOf(m, 0.02); if (m === millFan) { ol.position.set(0, 0, 0); ol.quaternion.identity(); ol.scale.set(1, 1, 1); m.add(ol); } else m.parent.add(ol); }   // the sails' outline turns with them
-  statics.updateMatrixWorld(true);
+  statics.updateMatrixWorld(true); shoreStatics.updateMatrixWorld(true);
   // deck height under the bridges, sampled once while the bridges are still separate meshes
   const ray = new THREE.Raycaster(), deck = new Map();
   const deckKey = (x, z) => `${Math.round(x * 10)},${Math.round(z * 10)}`;
@@ -326,10 +334,74 @@ export async function createView(host, { onProgress } = {}) {
     deck.set(deckKey(x, z), h.length ? Math.max(0, h[0].point.y) : 0);
   }
   const deckY = (x, z) => (Math.abs(z) > 1.6 ? 0 : deck.get(deckKey(x, z)) || 0);
-  {
+  function mergeScenery(src, into) {
     const byMat = new Map();
-    statics.traverse(o => { if (!o.isMesh) return; const g = o.geometry.clone(); g.applyMatrix4(o.matrixWorld); (byMat.get(o.material) || byMat.set(o.material, []).get(o.material)).push(strip(g)); });
-    for (const [mat, geos] of byMat) { const m = new THREE.Mesh(mergeGeometries(geos, false), mat); m.castShadow = m.receiveShadow = true; arena.add(m); arena.add(outlineOf(m, 0.02)); }
+    src.traverse(o => { if (!o.isMesh) return; const g = o.geometry.clone(); g.applyMatrix4(o.matrixWorld); (byMat.get(o.material) || byMat.set(o.material, []).get(o.material)).push(strip(g)); });
+    for (const [mat, geos] of byMat) { const m = new THREE.Mesh(mergeGeometries(geos, false), mat); m.castShadow = m.receiveShadow = true; into.add(m); into.add(outlineOf(m, 0.02)); }
+  }
+  const rocks = new THREE.Group(); arena.add(rocks); mergeScenery(statics, arena); mergeScenery(shoreStatics, rocks);
+
+  // the bridges are drawn per theme over the kit's (unseen) ones: the deck follows deckY — flat over the water, sloping
+  // to the banks — so units stand on it; the raised kerbs are where the kit's side walls were (|dx| 0.4)
+  const trimMat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: ramp }), dress = {};
+  // a bar lying along z: its top follows top(z), `thick` deep (never under the ground); uv(x, z) on the top face
+  function slab(x0, x1, z0, z1, top, thick, uv = () => [0, 0]) {
+    const pos = [], uvs = [], n = Math.max(1, Math.round((z1 - z0) / 0.1));
+    const quad = (...v) => { for (const i of [0, 1, 2, 0, 2, 3]) { pos.push(...v[i]); uvs.push(...uv(v[i][0], v[i][2])); } };
+    const low = (z) => Math.max(-0.02, top(z) - thick);
+    for (let i = 0; i < n; i++) {
+      const a = z0 + (z1 - z0) * i / n, b = z0 + (z1 - z0) * (i + 1) / n, ya = top(a), yb = top(b), la = low(a), lb = low(b);
+      quad([x0, ya, a], [x0, yb, b], [x1, yb, b], [x1, ya, a]);
+      quad([x0, la, a], [x0, lb, b], [x0, yb, b], [x0, ya, a]);
+      quad([x1, lb, b], [x1, la, a], [x1, ya, a], [x1, yb, b]);
+    }
+    quad([x1, low(z0), z0], [x0, low(z0), z0], [x0, top(z0), z0], [x1, top(z0), z0]);
+    quad([x0, low(z1), z1], [x1, low(z1), z1], [x1, top(z1), z1], [x0, top(z1), z1]);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); g.computeVertexNormals(); return g;
+  }
+  const tinted = (g, hex, k = 1) => { g = g.index ? g.toNonIndexed() : g; const c = new THREE.Color(hex).multiplyScalar(k), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3); g.deleteAttribute('uv'); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
+  function deckMap(key) {
+    const T = THEMES[key]; let cv = themeArt[key].tile;
+    if (T.deck) {
+      const [c0, c1, c2, seam] = T.deck; cv = document.createElement('canvas'); cv.width = 64; cv.height = 256; const c = cv.getContext('2d');
+      for (let j = 0; j < 16; j++) { c.fillStyle = [c0, c1, c2][j % 3]; c.fillRect(0, j * 16, 64, 16); c.fillStyle = seam; c.fillRect(0, j * 16 + 13, 64, 3); c.fillStyle = 'rgba(255,235,180,.35)'; c.fillRect(0, j * 16, 64, 2); c.fillStyle = seam; c.beginPath(); c.arc(7, j * 16 + 7, 1.7, 0, 7); c.arc(57, j * 16 + 7, 1.7, 0, 7); c.fill(); }
+    }
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t;
+  }
+  for (const [key, T] of Object.entries(THEMES)) {
+    const decks = [], trim = [], stoneW = T.pathPx / (1024 / 9.2);
+    for (const bx of BRIDGES) {
+      const mid = (z) => Math.max(0.012, deckY(bx, z)), lip = (z) => Math.max(0.03, deckY(bx + 0.4, z));
+      const uv = T.deck ? (x, z) => [(x - bx + 0.55) / 1.1, z / 2.24] : (x, z) => [x / stoneW, z / stoneW];
+      for (const [x0, x1, top] of [[-0.55, -0.36, lip], [-0.36, 0.36, mid], [0.36, 0.55, lip]]) decks.push(slab(bx + x0, bx + x1, -1.25, 1.25, top, 0.1, uv));
+      for (const s of [-1, 1]) {
+        const bar = (from, to, z0, z1, top, thick, hex, k) => trim.push(tinted(slab(...[bx + s * from, bx + s * to].sort((a, b) => a - b), z0, z1, top, thick), hex, k));
+        bar(0.52, 0.59, -1.28, 1.28, (z) => lip(z) + 0.02, 0.12, T.kerb);   // the frame
+        if (key === 'b') for (let i = 0; i < 6; i++) bar(0.54, 0.65, -1.11 + i * 0.37 + 0.012, -1.11 + (i + 1) * 0.37 - 0.012, (z) => lip(z) + 0.09, 0.22, T.stone, i % 2 ? 0.92 : 1.05);   // a low parapet of blocks
+        if (key === 'c') {   // a low rail on posts
+          bar(0.565, 0.6, -1.0, 1.0, (z) => lip(z) + 0.11, 0.035, T.stone);
+          for (const z of [-1.02, -0.35, 0.35, 1.02]) { const post = new THREE.CylinderGeometry(0.038, 0.045, 0.2, 8), knob = new THREE.SphereGeometry(0.047, 8, 6), x = bx + s * 0.583, y = lip(z); post.translate(x, y + 0.04, z); knob.translate(x, y + 0.15, z); trim.push(tinted(post, T.stone, 0.85), tinted(knob, T.stone, 1.1)); }
+        }
+      }
+    }
+    if (key === 'b') {   // the outpost's embankment: stone blocks along both banks, between the bridges
+      const gaps = [-4.65, ...BRIDGES.flatMap(b => [b - 0.55, b + 0.55]), 4.65];
+      for (const side of [-1, 1]) for (let i = 0; i < gaps.length; i += 2) {
+        const len = gaps[i + 1] - gaps[i], n = Math.max(1, Math.round(len / 0.46));
+        for (let j = 0; j < n; j++) { const g = new THREE.BoxGeometry(len / n - 0.025, 0.14, 0.22); g.translate(gaps[i] + (j + 0.5) * len / n, 0.035, side * (RIVER + 0.03)); trim.push(tinted(g, T.stone, [1, 0.9, 1.07][(i + j) % 3])); }
+      }
+    }
+    const grp = dress[key] = new THREE.Group(); grp.visible = key === 'a'; arena.add(grp);
+    for (const [geos, mat] of [[decks, meadow(deckMap(key))], [trim, trimMat]]) { const m = new THREE.Mesh(mergeGeometries(geos, false), mat); m.castShadow = m.receiveShadow = true; grp.add(m); grp.add(outlineOf(m, 0.018)); }
+  }
+  let dressed = 'a';
+  function dressArena(key) {
+    if (key === dressed) return;
+    themeArt[dressed].ground.dispose(); themeArt[dressed].outer.dispose(); dressed = key;   // the GPU keeps one theme's grass
+    const T = THEMES[key];
+    ground.material.map = themeArt[key].ground; ground.material.color.set(T.tint); outer.material.map = themeArt[key].outer; outer.material.color.set(T.outer); scene.background.set(T.back); bankMat.color.set(T.bank);
+    for (const k in dress) dress[k].visible = k === key;
+    rocks.visible = key !== 'b'; shadowsDirty();
   }
 
   // ---------- towers (one per sim tower) ----------
@@ -630,11 +702,11 @@ export async function createView(host, { onProgress } = {}) {
   let lastS = null, lastT = -1, now = 0, fxSeen = 0;
   const live = new Map(), dying = [], lastShot = new Map();
   const turnTo = (a, b, k, max) => { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; d *= k; return a + Math.max(-max, Math.min(max, d)); };
-  let groundKey = 'duel';
+  let groundKey = 'a:duel';
   function reset(S) {
     lastS = S; lastT = S.t; placeTowers(S);
-    const gk = S.march ? 'march:' + S.march.name : 'duel';
-    if (gk !== groundKey) { groundKey = gk; paths.material.map.dispose(); paths.material.map = groundTexture(S.march); paths.material.needsUpdate = true; }
+    const theme = THEMES[S.theme] ? S.theme : 'a', gk = theme + ':' + (S.march ? 'march:' + S.march.name : 'duel');
+    if (gk !== groundKey) { groundKey = gk; dressArena(theme); paths.material.map.dispose(); paths.material.map = groundTexture(S.march, theme); paths.material.needsUpdate = true; }
     for (const [, f] of zoneFx) freePiece(f); zoneFx.clear(); statusInst.count = 0;
     for (const [, e] of live) e.kind === 'unit' ? releaseUnit(e) : releaseBuilding(e); live.clear();
     for (const e of dying) releaseUnit(e); dying.length = 0;
@@ -899,45 +971,41 @@ export async function createView(host, { onProgress } = {}) {
   function easeOutBack(x) { const c = 1.70158, c3 = c + 1; return 1 + c3 * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); }
   function easeOutCubic(x) { return 1 - Math.pow(1 - x, 3); }
   function easeInCubic(x) { return x * x * x; }
-  function groundTexture(march = null) {
-    // over the painted grass: broad soft light and shade (breaks up the tile's repeat), then the paths — honey sand with a
-    // soft shaded shoulder, a lighter crown and pebbles. Transparent everywhere else
-    const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 2048; const g = cv.getContext('2d');
+  function groundTexture(march = null, theme = 'a') {
+    // over the painted grass: broad soft light and shade (breaks up the tile's repeat), then the paths — the theme's
+    // covering with a dark outline and a soft shadow on the grass, pebbles on the sand. Transparent everywhere else
+    const T = THEMES[theme], cv = document.createElement('canvas'); cv.width = 1024; cv.height = 2048; const g = cv.getContext('2d');
     let s = 7; const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
     const blob = (x, y, r, col) => { const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, col); gr.addColorStop(1, col.replace(/[\d.]+\)$/, '0)')); g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
-    for (let i = 0; i < 46; i++) blob(rnd() * 1024, rnd() * 2048, 160 + rnd() * 220, rnd() > 0.5 ? 'rgba(255,248,170,.10)' : 'rgba(40,90,20,.09)');
+    for (let i = 0; i < 46; i++) blob(rnd() * 1024, rnd() * 2048, 160 + rnd() * 220, rnd() > 0.5 ? 'rgba(255,248,170,.07)' : 'rgba(40,90,20,.09)');
     const tx = (x) => (x + 4.6) / 9.2 * 1024, tz = (z) => (z + 8.4) / 16.8 * 2048, lw = 1.05 / 9.2 * 1024;
-    if (march) {
-      // the march: its roads, corners rounded (an arc at each bend), same layers as the lanes; pebbles along them
-      const road = (pts, w, col, dy = 0, blur = 0) => {
-        g.filter = blur ? `blur(${blur}px)` : 'none'; g.strokeStyle = col; g.lineWidth = w; g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath();
+    // the roads: the march's, corners rounded (an arc at each bend), or the duel's two lanes from the towers over the bridges
+    const roads = march
+      ? march.roads.map(({ pts }) => (dy) => {
         g.moveTo(tx(pts[0][0]), tz(pts[0][1]) + dy);
         for (let i = 1; i < pts.length - 1; i++) g.arcTo(tx(pts[i][0]), tz(pts[i][1]) + dy, tx(pts[i + 1][0]), tz(pts[i + 1][1]) + dy, 90);
-        const e = pts[pts.length - 1]; g.lineTo(tx(e[0]), tz(e[1]) + dy); g.stroke();
-      };
-      for (const [w, col, dy, blur] of [[lw + 30, 'rgba(40,80,20,.30)', 5, 8], [lw + 10, 'rgba(176,132,74,.9)', 0, 2.5], [lw, PAL.path, 0, 1.2], [lw * 0.5, 'rgba(255,232,175,.45)', 0, 10]]) for (const r of march.roads) road(r.pts, w, col, dy, blur);
-      g.filter = 'none';
-      for (const r of march.roads) for (let i = 0; i < r.len * 26; i++) {
-        const sAt = rnd() * r.len; let k = 1; while (k < r.pts.length - 1 && r.cum[k] < sAt) k++;
-        const [ax, az] = r.pts[k - 1], [bx, bz] = r.pts[k], f = (sAt - r.cum[k - 1]) / (r.cum[k] - r.cum[k - 1] || 1), off = (rnd() - 0.5) * 0.8 * lw;
-        const px = tx(ax + (bx - ax) * f), py = tz(az + (bz - az) * f), len = Math.hypot(bx - ax, bz - az) || 1;
-        g.fillStyle = rnd() > 0.5 ? 'rgba(160,118,66,.35)' : 'rgba(255,244,210,.5)'; g.beginPath(); g.ellipse(px + off * -(bz - az) / len, py + off * (bx - ax) / len, 1.5 + rnd() * 2.5, 1.2 + rnd() * 1.8, rnd() * 3, 0, 7); g.fill();
-      }
-      const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
-    }
-    for (const lx of BRIDGES) {
-      const x0 = tx(lx), xt = tx(Math.sign(lx) * TOWERS.sideX), zt = TOWERS.sideZ;
-      const path = (w, col, dy = 0, blur = 0) => { g.filter = blur ? `blur(${blur}px)` : 'none'; g.strokeStyle = col; g.lineWidth = w; g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath(); g.moveTo(xt, tz(-zt) + dy); g.bezierCurveTo(xt, tz(-5.2) + dy, x0, tz(-5.4) + dy, x0, tz(-4.6) + dy); g.lineTo(x0, tz(4.6) + dy); g.bezierCurveTo(x0, tz(5.4) + dy, xt, tz(5.2) + dy, xt, tz(zt) + dy); g.stroke(); };
-      path(lw + 30, 'rgba(40,80,20,.30)', 5, 8); path(lw + 10, 'rgba(176,132,74,.9)', 0, 2.5); path(lw, PAL.path, 0, 1.2); path(lw * 0.5, 'rgba(255,232,175,.45)', 0, 10);
-    }
+        const e = pts[pts.length - 1]; g.lineTo(tx(e[0]), tz(e[1]) + dy);
+      })
+      : BRIDGES.map(lx => (dy) => {
+        const x0 = tx(lx), xt = tx(Math.sign(lx) * TOWERS.sideX), zt = TOWERS.sideZ;
+        g.moveTo(xt, tz(-zt) + dy); g.bezierCurveTo(xt, tz(-5.2) + dy, x0, tz(-5.4) + dy, x0, tz(-4.6) + dy); g.lineTo(x0, tz(4.6) + dy); g.bezierCurveTo(x0, tz(5.4) + dy, xt, tz(5.2) + dy, xt, tz(zt) + dy);
+      });
+    const layer = (w, style, dy = 0, blur = 0) => { g.filter = blur ? `blur(${blur}px)` : 'none'; g.strokeStyle = style; g.lineWidth = w; g.lineCap = 'round'; g.lineJoin = 'round'; for (const road of roads) { g.beginPath(); road(dy); g.stroke(); } };
+    layer(lw + 36, 'rgba(40,80,20,.30)', 6, 8); layer(lw + 16, T.edge, 0, 0.8); layer(lw + 6, T.rim, 0, 0.8); layer(lw - 4, g.createPattern(themeArt[theme].tile, 'repeat'));
     g.filter = 'none';
+    if (march && T.pebbles) for (const r of march.roads) for (let i = 0; i < r.len * 26; i++) {
+      const sAt = rnd() * r.len; let k = 1; while (k < r.pts.length - 1 && r.cum[k] < sAt) k++;
+      const [ax, az] = r.pts[k - 1], [bx, bz] = r.pts[k], f = (sAt - r.cum[k - 1]) / (r.cum[k] - r.cum[k - 1] || 1), off = (rnd() - 0.5) * 0.8 * lw;
+      const px = tx(ax + (bx - ax) * f), py = tz(az + (bz - az) * f), len = Math.hypot(bx - ax, bz - az) || 1;
+      g.fillStyle = rnd() > 0.5 ? 'rgba(160,118,66,.35)' : 'rgba(255,244,210,.5)'; g.beginPath(); g.ellipse(px + off * -(bz - az) / len, py + off * (bx - ax) / len, 1.5 + rnd() * 2.5, 1.2 + rnd() * 1.8, rnd() * 3, 0, 7); g.fill();
+    }
     const onPath = (x, y) => { const z = (y / 2048) * 16.8 - 8.4; return Math.abs(z) < 4.7 && BRIDGES.some(b => Math.abs(x - tx(b)) < lw * 0.42); };
-    for (let i = 0; i < 900; i++) { const x = rnd() * 1024, y = rnd() * 2048; if (!onPath(x, y)) continue; g.fillStyle = rnd() > 0.5 ? 'rgba(160,118,66,.35)' : 'rgba(255,244,210,.5)'; g.beginPath(); g.ellipse(x, y, 1.5 + rnd() * 2.5, 1.2 + rnd() * 1.8, rnd() * 3, 0, 7); g.fill(); }
+    for (let i = 0; !march && T.pebbles && i < 900; i++) { const x = rnd() * 1024, y = rnd() * 2048; if (!onPath(x, y)) continue; g.fillStyle = rnd() > 0.5 ? 'rgba(160,118,66,.35)' : 'rgba(255,244,210,.5)'; g.beginPath(); g.ellipse(x, y, 1.5 + rnd() * 2.5, 1.2 + rnd() * 1.8, rnd() * 3, 0, 7); g.fill(); }
     const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
   }
   function buildRiver() {
     // light blue water: light at the banks, deep in the middle, foam along the stones, glints drifting with the flow
-    const bank = new THREE.Mesh(new THREE.BoxGeometry(9.4, 0.18, RIVER * 2 + 0.25), new THREE.MeshToonMaterial({ color: '#c9b48a', gradientMap: ramp })); bank.position.y = -0.05; bank.receiveShadow = true; arena.add(bank);
+    const bank = new THREE.Mesh(new THREE.BoxGeometry(9.4, 0.18, RIVER * 2 + 0.25), bankMat); bank.position.y = -0.05; bank.receiveShadow = true; arena.add(bank);
     const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128; const c = cv.getContext('2d');
     const gr = c.createLinearGradient(0, 0, 0, 128); gr.addColorStop(0, PAL.waterEdge); gr.addColorStop(0.18, PAL.water); gr.addColorStop(0.5, PAL.waterDeep); gr.addColorStop(0.82, PAL.water); gr.addColorStop(1, PAL.waterEdge); c.fillStyle = gr; c.fillRect(0, 0, 512, 128);
     let s = 5; const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;

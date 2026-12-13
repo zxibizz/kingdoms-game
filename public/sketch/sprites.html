@@ -34,7 +34,7 @@ document.getElementById('speed').onclick = e => { speed = speed === 1 ? 0.25 : 1
 document.getElementById('team').onclick = e => { team = 1 - team; e.target.textContent = team ? 'red' : 'blue'; };
 
 const load = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error(src)); i.src = src; });
-const [atlas, grass] = await Promise.all([load('../' + atlasUrl(unit)), load('../assets/arena/grass.webp')]);
+const [atlas, grass] = await Promise.all([load('../' + atlasUrl(unit)), load('../assets/arena/grass-a.webp')]);
 const atlases = [atlas, recolor(atlas)];
 
 const SIZE = Math.min(120, Math.floor((innerWidth - 36) / 3), Math.max(80, Math.floor((innerHeight - 50) / LAYOUT.rows)));

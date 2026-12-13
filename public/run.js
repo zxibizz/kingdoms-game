@@ -51,6 +51,9 @@ export function migrateRun(run, meta) {
 }
 export const stagesOf = (run) => (run && run.mode === 'march' ? MARCH_STAGES : STAGES);
 export function current(run) { return stagesOf(run)[run.stage].fights[run.node]; }
+// the arena's theme ('a' summer meadow, 'b' stone outpost, 'c' fairy valley): a duel changes it with the stage, the
+// march with every map
+export const themeOf = (run) => (run.mode === 'march' ? 'acb'[(run.stage * 3 + run.node) % 3] : 'acbb'[run.stage] || 'a');
 export function fightConfig(run, meta) {
   const f = current(run), stake = run.stake || 0;
   if (run.mode === 'march') return {
