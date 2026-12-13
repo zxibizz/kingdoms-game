@@ -405,7 +405,7 @@ export async function createView(host, { onProgress } = {}) {
     const blob = new THREE.Mesh(blobGeo, decalMat(teamIdx, '', !!CARDS[card].air)); blob.position.y = 0.03; blob.visible = false; g.add(blob);   // shown only on ghosts: in a fight the decals are instanced
     let cloud = null;
     if (CARDS[card].air) { cloud = kitObj('cloud_small', { outline: 0.03, shadow: false }); cloud.scale.setScalar(0.42 * US); cloud.position.y = 1.2 * US; g.add(cloud); }
-    const unit = { kind: 'unit', key: card + ':' + teamIdx, card, team: teamIdx, obj: g, model, body, blob, cloud, sprite, acts: {}, air: !!cloud, base: new THREE.Color((!sprite && TINT[card]) || '#ffffff'), glow: GLOW[card] || 0, em: new THREE.Color(0) };
+    const unit = { kind: 'unit', key: card + ':' + teamIdx, card, team: teamIdx, obj: g, model, body, blob, cloud, sprite, acts: {}, air: !!cloud, base: new THREE.Color((!sprite && TINT[card]) || '#ffffff'), glow: (!sprite && GLOW[card]) || 0, em: new THREE.Color(0) };
     g.visible = false; arena.add(g);
     if (sprite) { resetSprite(unit, teamIdx ? 0 : Math.PI); return unit; }
     const mixer = unit.mixer = new THREE.AnimationMixer(model), acts = unit.acts;
@@ -426,7 +426,7 @@ export async function createView(host, { onProgress } = {}) {
     if (!e.sprite) for (const n of ['Idle', 'Running_A', 'Walking_A']) { e.acts[n].reset().play(); e.acts[n].setEffectiveWeight(n === 'Idle' ? 1 : 0); }
     if (e.sprite) resetSprite(e, u.face);
     else e.mixer.update(Math.random() * 0.5);
-    Object.assign(e, { id: u.id, x: u.x, z: u.z, px: u.x, pz: u.z, rx: u.x, rz: u.z, rface: u.face, hp: u.hp, flash: 0, deploy: 0.45, die: 0, attacking: 0, cycleCd: 9, atkT: u.atkT, loco: 0, stunT: 0, lastSp: 0, poofed: false, u, top: (e.sprite ? e.sprite.top : 1.75) * s + (e.air ? 1.62 * US : 0) });
+    Object.assign(e, { id: u.id, x: u.x, z: u.z, px: u.x, pz: u.z, rx: u.x, rz: u.z, rface: u.face, hp: u.hp, flash: 0, deploy: 0.45, die: 0, attacking: 0, cycleCd: 9, atkT: u.atkT, pulseT: u.pulseT, loco: 0, stunT: 0, lastSp: 0, poofed: false, u, top: (e.sprite ? e.sprite.top : 1.75) * s + (e.air ? 1.62 * US : 0) });
     return e;
   }
   function animateModel(e, u, dt) {

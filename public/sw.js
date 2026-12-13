@@ -40,6 +40,7 @@ const ASSETS = [
   'assets/chars/knight.glb',
   'assets/chars/knight.webp',
   'assets/chars/mage.glb',
+  'assets/chars/mender.webp',
   'assets/chars/rogue.glb',
   'assets/chars/rogue_hooded.glb',
   'assets/chars/servant.webp',

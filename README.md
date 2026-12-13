@@ -65,8 +65,8 @@ directions, each with 16 frames (2 standing, 8 walking, 6 attacking; the 14th is
 3. A line in `SPRITES`, then `node tools/release.mjs --assets`. `size` makes the figure as tall on the screen as the
    unit's 3D model (compare with `?units=3d`).
 
-Drawn so far: the archer, the knight, the brute, the gang (its three share one atlas), the servant, the shield bearer
-and the axe thrower. Each atlas is one texture per team on the GPU; a unit picks its frame with a uniform of its own
+Drawn so far: the archer, the knight, the brute, the gang (its three share one atlas), the servant, the shield bearer,
+the axe thrower and the mender (its attack frames also play on a healing pulse). Each atlas is one texture per team on the GPU; a unit picks its frame with a uniform of its own
 material.
 
 `public/sketch/sprites.html?unit=<card>` shows every direction and animation. `?units=3d` turns all drawn units back

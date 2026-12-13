@@ -493,7 +493,7 @@ function passive(S, u, dt) {
       if (ward && a.blocks < 1) { a.blocks = 1; did = true; }                         // Ward
     }
     if (u.ek === 'mender:a') for (const t of S.towers) if (t.team === u.team && t.hp > 0 && t.hp < t.maxHp && Math.hypot(t.x - u.x, t.z - u.z) <= 4) { t.hp = Math.min(t.maxHp, t.hp + amount * 0.5); did = true; S.fx.push({ t: S.t, kind: 'heal', x: t.x, z: t.z, r: 0.9 }); }   // Keeper
-    if (did) S.fx.push({ t: S.t, kind: 'heal', x: u.x, z: u.z, r: c.healR, ward });
+    if (did) { u.pulseT = S.t; S.fx.push({ t: S.t, kind: 'heal', x: u.x, z: u.z, r: c.healR, ward }); }   // pulseT: the figure's gesture
   }
   if (c.summonEvery && (u.sumT -= dt) <= 0) {
     u.sumT = c.summonEvery;
